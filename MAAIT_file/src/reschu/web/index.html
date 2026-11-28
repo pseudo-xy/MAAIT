@@ -326,7 +326,7 @@
   /* the clips are square: small tiles crop to the upper part (where boats and
      flags are); the Video panel shows the whole clip so nothing is cut off */
   .camtile video.camvid { object-fit:cover !important; object-position:50% 18% !important; }
-  .videopanel video.camvid { object-fit:cover !important; object-position:50% 50% !important; width:100% !important; height:100% !important; background:#05080c; }
+  .videopanel video.camvid { object-fit:cover !important; width:100% !important; height:100% !important; background:#05080c; }
   .camvidrow { height:clamp(180px, 30vh, 300px); }
   /* 6-8 USVs: smaller tile labels so the id and status badge both fit */
   .camgrid.many .camtile .cid { font-size:8px; top:2px; left:3px; padding:0 3px; }
@@ -1347,6 +1347,35 @@ function buildTile(u, big){
 }
 
 // reconcile a container's tiles against the USV list, preserving live videos
+
+// Video Panel: the clip fills the panel, so part of it is cut off. Keep the
+// part of each clip where the boat is (mostly the upper half) in view.
+// Values are the boat's vertical centre as a fraction of the clip height.
+const PANEL_FOCUS = [
+  ['enemy_side_crossing', 0.44], ['side_crossing', 0.32], ['side_approaching', 0.40], ['side_away', 0.40],
+  ['behind_crossing', 0.35], ['civilian_behind_away', 0.25], ['behind_away', 0.36], ['behind', 0.30],
+  ['crossing', 0.27], ['front', 0.45], ['away', 0.17],
+];
+function fitPanelVideo(v){
+  if (!v || !v.videoWidth || !v.closest('.videopanel')) return;
+  const box = v.getBoundingClientRect(); if (!box.width || !box.height) return;
+  const key = v.dataset.key || '';
+  const hit = PANEL_FOCUS.find(([suf]) => key.endsWith(suf));
+  const c = hit ? hit[1] : 0.3;
+  // share of the clip's height that stays visible once it covers the panel
+  const scale = Math.max(box.width / v.videoWidth, box.height / v.videoHeight);
+  const vis = box.height / (v.videoHeight * scale);
+  let pos = 50;
+  if (vis < 0.999){
+    const top = Math.min(Math.max(c - vis/2, 0), 1 - vis);
+    pos = 100 * top / (1 - vis);
+  }
+  v.style.setProperty('object-position', `50% ${pos.toFixed(1)}%`, 'important');
+}
+document.addEventListener('loadedmetadata', e => fitPanelVideo(e.target), true);
+new ResizeObserver(() => document.querySelectorAll('#videoPanel video').forEach(fitPanelVideo))
+  .observe(document.getElementById('videoPanel'));
+
 function syncTiles(container, usvs, big){
   const have = {};
   Array.from(container.children).forEach(t=>{ if(t.dataset && t.dataset.usv) have[t.dataset.usv]=t; });
