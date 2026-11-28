@@ -500,6 +500,16 @@ async def grid_image(size: str):
     return Response(path.read_bytes(), media_type="image/png")
 
 
+@app.get("/static/map.jpg")
+async def map_image():
+    """Background chart drawn under the map grid in the console."""
+    from fastapi.responses import Response, FileResponse
+    path = Path(__file__).parent / "static" / "map.jpg"
+    if not path.exists():
+        return Response(status_code=404)
+    return FileResponse(path, media_type="image/jpeg")
+
+
 @app.get("/gridref")
 async def gridref_page() -> HTMLResponse:
     """Standalone labelled grid, opened from the settings page in a new window so

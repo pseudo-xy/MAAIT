@@ -334,6 +334,22 @@
   body.prestart .wrap #startoverlay, body.prestart .wrap #startoverlay * { pointer-events:auto; }
   .healthlist { flex:1 1 auto; min-height:0; overflow-y:auto; }   /* scroll when 8 USVs do not fit */
   .camgrid.many .camtile .cstat { font-size:7px; top:2px; right:2px; padding:0 3px; }
+
+  /* ---- Layout v3: map + side on top, cameras/video span the bottom ---- */
+  .wrap { grid-template-columns:310px 1fr 300px;
+          grid-template-rows:minmax(0,1fr) clamp(200px, 37vh, 420px); }
+  .wrap > .leftcol { grid-column:1; grid-row:1 / span 2; }
+  .wrap > .mapcol  { grid-column:2; grid-row:1; }
+  .wrap > .side    { grid-column:3; grid-row:1; }
+  .wrap > .camvidrow { grid-column:2 / span 2; grid-row:2; height:auto; margin-top:0;
+          grid-template-columns:1fr 1fr; }
+  .wrap { grid-template-rows:minmax(0,1fr) clamp(190px, 32vh, 400px); }
+  .side { justify-content:flex-start; gap:10px; }
+  /* sized for 8 contacts / 4 USVs; on short screens both shrink and scroll */
+  .side .card { flex:0 1 auto; min-height:0; overflow:hidden; }
+  .side .card.contactscard { flex-shrink:2; }
+  .side .card.contactscard .scroll { flex:0 1 auto !important; min-height:0; max-height:var(--contacts-h, 230px); }
+  .side .card.healthcard .healthlist { flex:0 1 auto; min-height:0; max-height:var(--health-h, 120px); overflow-y:auto; }
 </style>
 </head>
 <body class="prestart">
@@ -418,21 +434,10 @@
       <span><span class="dot" style="background:var(--unknown)"></span>unknown</span>
     </div>
 
-    <!-- CAMERA FEEDS + VIDEO (under the map, side by side, landscape) -->
-    <div class="camvidrow">
-      <div class="card camcard">
-        <div class="panelhead camhead">Camera Feeds</div>
-        <div id="camgrid" class="camgrid"></div>
-      </div>
-      <div class="card vidcard">
-        <div class="panelhead">Video</div>
-        <div id="videoPanel" class="videopanel"></div>
-      </div>
-    </div>
   </div>
 
   <div class="side">
-    <div class="card">
+    <div class="card contactscard">
       <div class="panelhead">Contacts</div>
       <div class="scroll" style="flex:1;min-height:0;overflow:auto;">
         <table id="op-table">
@@ -441,13 +446,24 @@
         </table>
       </div>
     </div>
-    <div class="card">
+    <div class="card healthcard">
       <div class="panelhead">Health &amp; Status</div>
       <div class="hrow hhead">
         <div>USV</div><div>Fuel</div><div style="text-align:center">Comms</div>
         <div style="text-align:center">Agent</div><div style="text-align:center">RTB</div>
       </div>
       <div id="healthlist" class="healthlist"></div>
+    </div>
+  </div>
+  <!-- CAMERA FEEDS + VIDEO (bottom row, under the map and the side panels) -->
+  <div class="camvidrow">
+    <div class="card camcard">
+      <div class="panelhead camhead">Camera Feeds</div>
+      <div id="camgrid" class="camgrid"></div>
+    </div>
+    <div class="card vidcard">
+      <div class="panelhead">Video</div>
+      <div id="videoPanel" class="videopanel"></div>
     </div>
   </div>
 </div>
@@ -708,7 +724,7 @@ function drawHeadingArrow(cx, cy, hx, hy, r, color){
   const len = Math.hypot(dx, dy);
   if (len < 1e-6) return;
   dx /= len; dy /= len;
-  const tipR = r + 9, baseR = r + 2, halfW = 4.5;
+  const tipR = r + 7, baseR = r + 2, halfW = 3.6;
   const tx = cx + dx*tipR,  ty = cy + dy*tipR;      // arrow tip
   const bx = cx + dx*baseR, by = cy + dy*baseR;     // base centre
   const px = -dy, py = dx;                           // perpendicular
@@ -720,6 +736,27 @@ function drawHeadingArrow(cx, cy, hx, hy, r, color){
   ctx.fillStyle = color;
   ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1;
   ctx.fill(); ctx.stroke();
+}
+
+const MAP_IMG = new Image();
+MAP_IMG.onload = () => { try { draw(); } catch(e){} };
+MAP_IMG.src = '/static/map.jpg';
+
+// Contacts panel shows 8 rows and Health & Status 4 rows; more scroll.
+function sizeSidePanels(){
+  const tbl = document.getElementById('op-table');
+  const head = tbl.tHead ? tbl.tHead.getBoundingClientRect().height : 24;
+  const row = tbl.tBodies[0].rows[0];
+  const rh = row ? row.getBoundingClientRect().height : 26;
+  document.documentElement.style.setProperty('--contacts-h', Math.ceil(head + 8*rh + 2) + 'px');
+  const hl = document.getElementById('healthlist');
+  const hr = hl.firstElementChild;
+  if (hr){
+    const st = getComputedStyle(hl);
+    const gap = parseFloat(st.rowGap) || 0;
+    const h = hr.getBoundingClientRect().height;
+    document.documentElement.style.setProperty('--health-h', Math.ceil(4*h + 3*gap + 2) + 'px');
+  }
 }
 
 function draw() {
@@ -739,8 +776,17 @@ function draw() {
            Math.abs(_x1-_x0), Math.abs(_y1-_y0));
   ctx.clip();
 
+  // background chart, cropped (cover) to the grid's aspect ratio
+  if (MAP_IMG.complete && MAP_IMG.naturalWidth){
+    const gw = state.grid.width*m.sx, gh = state.grid.height*m.sy;
+    const ia = MAP_IMG.naturalWidth/MAP_IMG.naturalHeight, ga = gw/gh;
+    let sw = MAP_IMG.naturalWidth, sh = MAP_IMG.naturalHeight, sx0 = 0, sy0 = 0;
+    if (ia > ga){ sw = sh*ga; sx0 = (MAP_IMG.naturalWidth-sw)/2; }
+    else        { sh = sw/ga; sy0 = (MAP_IMG.naturalHeight-sh)/2; }
+    ctx.drawImage(MAP_IMG, sx0, sy0, sw, sh, m.X(0), m.Y(state.grid.height), gw, gh);
+  }
   // grid lines
-  ctx.strokeStyle = 'rgba(20,40,70,0.08)';
+  ctx.strokeStyle = 'rgba(20,40,70,0.10)';
   ctx.lineWidth = 1;
   for (let gx=0; gx<=state.grid.width; gx+=10){
     ctx.beginPath(); ctx.moveTo(m.X(gx),m.Y(0)); ctx.lineTo(m.X(gx),m.Y(state.grid.height)); ctx.stroke();
@@ -808,12 +854,12 @@ function draw() {
     const cx=m.X(u.x), cy=m.Y(u.y);
     const rtb = u.rtb;
     // heading arrow (points the way it's travelling), just outside the marker
-    drawHeadingArrow(cx, cy, u.hx, u.hy, 17, rtb ? '#8a94a0' : '#1d3557');
-    ctx.beginPath(); ctx.arc(cx,cy,17,0,Math.PI*2);
+    drawHeadingArrow(cx, cy, u.hx, u.hy, 14, rtb ? '#8a94a0' : '#1d3557');
+    ctx.beginPath(); ctx.arc(cx,cy,14,0,Math.PI*2);
     ctx.fillStyle = rtb ? '#6b7280' : USV_BLUE; ctx.fill();   // gray when RTB
-    ctx.strokeStyle = rtb ? '#8a94a0' : '#0b2a6b'; ctx.lineWidth=3; ctx.stroke();
+    ctx.strokeStyle = rtb ? '#8a94a0' : '#0b2a6b'; ctx.lineWidth=2.4; ctx.stroke();
     ctx.fillStyle = rtb ? '#6b7280' : '#1d3557'; ctx.font='19px var(--sans)'; ctx.textAlign='center';
-    ctx.fillText(rtb ? `${u.id} · RTB` : usvLabel(u), cx, cy+36);
+    ctx.fillText(rtb ? `${u.id} · RTB` : usvLabel(u), cx, cy+32);
 
     // manual USV: a clickable speed pill (double-click it to open the stepper)
     if (u.mode==='manual') {
@@ -821,7 +867,7 @@ function draw() {
       ctx.font='14px var(--sans)'; ctx.textAlign='left';
       const tw = ctx.measureText(label).width;
       const pad=7, ph=22, pw=tw+2*pad;
-      const px=cx-pw-16, py=cy-ph/2;   // sit just left of the USV
+      const px=cx-pw-13, py=cy-ph/2;   // sit just left of the USV
       ctx.fillStyle='#12324a'; ctx.strokeStyle='rgba(90,210,255,0.6)'; ctx.lineWidth=1;
       roundRect(ctx, px, py, pw, ph, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle='#8fe3ff'; ctx.textBaseline='middle';
@@ -848,7 +894,7 @@ function draw() {
     }
     // marker shape by perceived class
     // heading arrow just outside the marker, showing direction of travel
-    drawHeadingArrow(cx, cy, b.hx, b.hy, 16, color);
+    drawHeadingArrow(cx, cy, b.hx, b.hy, 13, color);
     ctx.fillStyle = color; ctx.strokeStyle='rgba(0,0,0,0.55)'; ctx.lineWidth=1.5;
     // Marker scheme: unknown = yellow clover "?", friendly = cyan circle "F",
     // civilian = grey circle "C", enemy = red diamond with its tier letter.
@@ -856,32 +902,32 @@ function draw() {
       // quatrefoil / clover: four overlapping round lobes (matches the mockup).
       // Fill each lobe (same colour -> reads as one solid clover); a light outer
       // stroke on each lobe gives the scalloped edge without harsh inner seams.
-      const R=11, off=8;
+      const R=8.8, off=6.4;
       const lobes=[[cx,cy-off],[cx+off,cy],[cx,cy+off],[cx-off,cy]];
-      ctx.strokeStyle='rgba(0,0,0,0.55)'; ctx.lineWidth=2.5;
+      ctx.strokeStyle='rgba(0,0,0,0.55)'; ctx.lineWidth=2;
       for (const [lx,ly] of lobes){ ctx.beginPath(); ctx.arc(lx,ly,R,0,Math.PI*2); ctx.stroke(); }
       for (const [lx,ly] of lobes){ ctx.beginPath(); ctx.arc(lx,ly,R,0,Math.PI*2); ctx.fill(); }
     } else {
       ctx.beginPath();
       if (cls==='enemy'){ // diamond
-        ctx.moveTo(cx,cy-17); ctx.lineTo(cx+17,cy); ctx.lineTo(cx,cy+17); ctx.lineTo(cx-17,cy); ctx.closePath();
+        ctx.moveTo(cx,cy-14); ctx.lineTo(cx+14,cy); ctx.lineTo(cx,cy+14); ctx.lineTo(cx-14,cy); ctx.closePath();
       } else { // friendly and civilian -> circle (told apart by colour and letter)
-        ctx.arc(cx,cy,14,0,Math.PI*2);
+        ctx.arc(cx,cy,11,0,Math.PI*2);
       }
       ctx.fill(); ctx.stroke();
     }
-    if (cls==='unknown'){ ctx.fillStyle='#0a1420'; ctx.font='bold 18px var(--sans)';
+    if (cls==='unknown'){ ctx.fillStyle='#0a1420'; ctx.font='bold 14px var(--sans)';
       ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('?',cx,cy+0.5);
       ctx.textBaseline='alphabetic'; }
     // enemy threat tier letter
     if (b.identified && b.perceived_class==='enemy' && b.threat_tier){
-      ctx.fillStyle='#0a1420'; ctx.font='bold 18px var(--sans)';
+      ctx.fillStyle='#0a1420'; ctx.font='bold 14px var(--sans)';
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText(b.threat_tier, cx, cy+0.5); ctx.textBaseline='alphabetic';
     }
     // civilian -> "C", friendly -> "F" once identified
     if (b.identified && (b.perceived_class==='civilian' || b.perceived_class==='friendly')){
-      ctx.fillStyle='#0a1420'; ctx.font='bold 18px var(--sans)';
+      ctx.fillStyle='#0a1420'; ctx.font='bold 14px var(--sans)';
       ctx.textAlign='center'; ctx.textBaseline='middle';
       ctx.fillText(b.perceived_class==='civilian' ? 'C' : 'F', cx, cy+0.5);
       ctx.textBaseline='alphabetic';
@@ -892,7 +938,7 @@ function draw() {
     // 1 minute an AI USV circles; it only advances while the manual USV is within
     // identification range of the enemy
     if (b.operator_task === 'circle'){
-      const r = 27, p = b.circle_progress || 0;
+      const r = 22, p = b.circle_progress || 0;
       ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2);
       ctx.strokeStyle='rgba(242,163,58,0.28)'; ctx.lineWidth=4; ctx.stroke();
       if (p > 0){
@@ -901,11 +947,11 @@ function draw() {
       }
       const secs = Math.round(p*60);
       ctx.fillStyle='#b8650a'; ctx.font='bold 16px var(--sans)'; ctx.textAlign='center';
-      ctx.fillText(`circling ${secs}s / 60s`, cx, cy+46);
+      ctx.fillText(`circling ${secs}s / 60s`, cx, cy+40);
     }
     // label
     ctx.fillStyle='#33445a'; ctx.font='19px var(--sans)'; ctx.textAlign='center';
-    ctx.fillText(b.id, cx, cy-22);
+    ctx.fillText(b.id, cx, cy-18);
   }
 
   ctx.restore();   // end map clip region
@@ -941,7 +987,7 @@ function usvAt(px, py){
   const m = mapping();
   // hit area = the whole drawn marker (radius 17 + outline) plus a small margin,
   // so a double-click anywhere on the USV counts; the closest USV wins
-  let best=null, bestD=22*22;
+  let best=null, bestD=18*18;
   for (const u of state.usvs){
     if (u.left_grid) continue;
     const dx=px-m.X(u.x), dy=py-m.Y(u.y);
@@ -1229,6 +1275,7 @@ function updatePanels(){
 
   renderCameras();
   renderHealth();
+  sizeSidePanels();
 }
 
 // which camera view is selected (visual only for now)
@@ -1247,14 +1294,16 @@ function _camStatus(u){
   return {badge:'nominal', bg:'#e7f5e1', fg:'#2f7d32'};
 }
 function _crossSVG(col, vb){
-  return `<svg class="cross" viewBox="0 0 ${vb}" preserveAspectRatio="none">
+  // grid lines stretch with the tile; the reticle keeps its round shape
+  return `<svg class="cross" viewBox="0 0 100 75" preserveAspectRatio="none">
     <line x1="0" y1="25" x2="100" y2="25" stroke="#1b2735" stroke-width="0.5"/>
     <line x1="0" y1="50" x2="100" y2="50" stroke="#1b2735" stroke-width="0.5"/>
     <line x1="33" y1="0" x2="33" y2="75" stroke="#1b2735" stroke-width="0.5"/>
     <line x1="66" y1="0" x2="66" y2="75" stroke="#1b2735" stroke-width="0.5"/>
-    <ellipse cx="50" cy="37" rx="7" ry="12" fill="none" stroke="${col}" stroke-width="1.2"/>
-    <line x1="50" y1="20" x2="50" y2="54" stroke="${col}" stroke-width="1.2"/>
-    <line x1="38" y1="37" x2="62" y2="37" stroke="${col}" stroke-width="1.2"/>
+  </svg><svg class="cross" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
+    <circle cx="50" cy="50" r="12" fill="none" stroke="${col}" stroke-width="1.6"/>
+    <line x1="50" y1="30" x2="50" y2="70" stroke="${col}" stroke-width="1.6"/>
+    <line x1="30" y1="50" x2="70" y2="50" stroke="${col}" stroke-width="1.6"/>
   </svg>`;
 }
 
