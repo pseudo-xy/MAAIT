@@ -326,7 +326,7 @@
   /* the clips are square: small tiles crop to the upper part (where boats and
      flags are); the Video panel shows the whole clip so nothing is cut off */
   .camtile video.camvid { object-fit:cover !important; object-position:50% 18% !important; }
-  .videopanel video.camvid { object-fit:contain !important; background:#05080c; }
+  .videopanel video.camvid { object-fit:cover !important; object-position:50% 50% !important; width:100% !important; height:100% !important; background:#05080c; }
   .camvidrow { height:clamp(180px, 30vh, 300px); }
   /* 6-8 USVs: smaller tile labels so the id and status badge both fit */
   .camgrid.many .camtile .cid { font-size:8px; top:2px; left:3px; padding:0 3px; }
@@ -462,7 +462,7 @@
       <div id="camgrid" class="camgrid"></div>
     </div>
     <div class="card vidcard">
-      <div class="panelhead">Video</div>
+      <div class="panelhead">Video Panel</div>
       <div id="videoPanel" class="videopanel"></div>
     </div>
   </div>
