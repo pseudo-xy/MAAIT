@@ -7,3 +7,6 @@ recordings/
 scenario_config.json
 data/
 *.zip
+
+# the sea/land mask ships with the code
+!src/reschu/data/
