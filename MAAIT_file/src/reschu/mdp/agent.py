@@ -31,6 +31,7 @@ import random
 from ..behaviors import UNITS_PER_KNOT_MIN
 from ..observation import Observation
 from ..types import Vec2
+from .. import land
 from .cue_model import CueModel
 from .engagement import (ACTIONS, APPROACH_RATIO, DECISION_TICKS, DECL_PERCEPTION,
                          DECLARABLE_BANDS, DECLARE_ACTIONS, MOVE_ACTIONS, PolicyTable,
@@ -137,6 +138,17 @@ class ExploreChooser:
 # motion (world-free: everything comes from the Observation)
 # ---------------------------------------------------------------------- #
 def step_toward(usv, target: Vec2, obs: Observation, dt_min: float) -> Vec2:
+    if getattr(obs, "land", False):
+        # by sea: steer around land, and never end the step on it
+        chart = land.MapView(obs.grid_width, obs.grid_height)
+        start = usv.position
+        return land.keep_off_land(chart, start,
+                                  _step_toward_raw(usv, land.route(chart, start, target),
+                                                   obs, dt_min))
+    return _step_toward_raw(usv, target, obs, dt_min)
+
+
+def _step_toward_raw(usv, target: Vec2, obs: Observation, dt_min: float) -> Vec2:
     tx = min(max(target.x, 0.0), obs.grid_width)
     ty = min(max(target.y, 0.0), obs.grid_height)
     dx, dy = tx - usv.position.x, ty - usv.position.y

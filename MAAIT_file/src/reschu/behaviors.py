@@ -21,6 +21,7 @@ import random
 
 from .models import Boat, World
 from .types import Behavior, Classification, Perception, Vec2
+from . import land
 
 # ---- Movement pace ---------------------------------------------------------
 # Boat/USV speed in "knots" is now just a RELATIVE speed (a 12-kn USV is faster
@@ -38,6 +39,12 @@ def _step_distance(boat: Boat, dt_min: float) -> float:
 
 
 def _move_towards(boat: Boat, target: Vec2, dt_min: float, world: World) -> Vec2:
+    start = boat.position
+    return land.keep_off_land(world, start, _move_towards_raw(
+        boat, land.route(world, start, target), dt_min, world))
+
+
+def _move_towards_raw(boat: Boat, target: Vec2, dt_min: float, world: World) -> Vec2:
     to_target = target - boat.position
     dist = to_target.length()
     if dist == 0:
@@ -159,11 +166,13 @@ def _goal_standoff(boat: Boat, world: World, rng: random.Random) -> Vec2:
             cand = Vec2(x=rng.uniform(lo_x, hi_x), y=rng.uniform(lo_y, hi_y))
         cand = Vec2(x=min(max(cand.x, lo_x), hi_x),
                     y=min(max(cand.y, lo_y), hi_y))
+        if land.is_land(world, cand):
+            continue
         d = min_usv_dist(cand)
         if d > best_d:
             best_d = d
             best = cand
-    return best
+    return best if best is not None else land.to_water(world, boat.position)
 
 
 def _goal_civilian(boat: Boat, world: World, rng: random.Random) -> Vec2:
@@ -251,6 +260,14 @@ def _goal_friendly(boat: Boat, world: World, rng: random.Random) -> Vec2:
 
     # jitter is a temporary deviation from the stable base heading (not persisted)
     base = boat.straight_heading
+    if land.enabled(world):
+        # the course follows the sea route to the exit (around any land)
+        if boat.exit_point is None:
+            far = boat.position + boat.straight_heading * (world.grid.width + world.grid.height)
+            boat.exit_point = land.water_edge_point(world, world.grid.clamp(far))
+        way = land.route(world, boat.position, boat.exit_point) - boat.position
+        if way.length() > 1e-6:
+            base = way.normalized()
     base_angle = math.atan2(base.y, base.x)
     jittered = base_angle + rng.uniform(-FRIENDLY_JITTER_RAD, FRIENDLY_JITTER_RAD)
     step_dir = Vec2(x=math.cos(jittered), y=math.sin(jittered))
@@ -275,7 +292,8 @@ _GOAL_RULE = {
 
 def choose_goal(boat: Boat, world: World, rng: random.Random) -> Vec2:
     """Pick a fresh end goal for this boat according to its behavior."""
-    return _GOAL_RULE[boat.behavior](boat, world, rng)
+    # a goal that falls on land is moved to the nearest water
+    return land.to_water(world, _GOAL_RULE[boat.behavior](boat, world, rng))
 
 
 # --------------------------------------------------------------------------- #
@@ -324,7 +342,11 @@ def escort_exit_step(boat: Boat, world: World, dt_min: float) -> Vec2:
     threat is within ESCORT_DANGER_RADIUS, add a repulsion vector away from it so
     the boat routes around it."""
     exit_point = _nearest_edge_point(boat, world)
-    to_exit = (exit_point - boat.position).normalized()
+    if land.enabled(world):
+        exit_point = land.water_edge_point(world, boat.position)
+        to_exit = (land.route(world, boat.position, exit_point) - boat.position).normalized()
+    else:
+        to_exit = (exit_point - boat.position).normalized()
 
     # sum repulsion from nearby threats
     repulsion = Vec2(x=0.0, y=0.0)
@@ -341,7 +363,8 @@ def escort_exit_step(boat: Boat, world: World, dt_min: float) -> Vec2:
         direction = to_exit
     boat.heading = direction
     step = _step_distance(boat, dt_min)
-    return world.grid.clamp(boat.position + direction * step)
+    return land.keep_off_land(world, boat.position,
+                              world.grid.clamp(boat.position + direction * step))
 
 
 # --------------------------------------------------------------------------- #

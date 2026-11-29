@@ -69,6 +69,9 @@
   .del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px}
   .del:hover{color:var(--enemy)}
   .note{color:var(--muted);font-size:11.5px;margin-top:10px;line-height:1.5}
+  input.onland{border-color:#e08a00 !important;background:#fff4e0 !important}
+  #landWarn{display:none;margin:12px 20px 0;padding:9px 14px;border:1px solid #e9b25c;
+    background:#fff6e6;color:#7a4a00;border-radius:6px;font-size:13px;line-height:1.5}
   /* USV timeline rows */
   .tlrow{display:grid;grid-template-columns:56px 118px 150px 78px 1fr 44px 28px;gap:10px;align-items:center;
     padding:8px 0;border-top:1px solid var(--edge)}
@@ -124,6 +127,7 @@
   <button class="apply" id="applybtn">Apply &amp; Return</button>
 </header>
 
+<div id="landWarn"></div>
 <div class="wrap">
   <!-- TOP BAND: Scenario Setup (left) · Boats → Comms stack (right), all above the USV panel -->
   <div class="topband">
@@ -668,6 +672,8 @@ function drawRefGrid(){
   const yTop = r => padT + r*cell;      // r=0 (row A) at the TOP, going down
   let s = `<svg viewBox="0 0 ${vbW} ${vbH}" width="100%" style="display:block" font-family="var(--mono,monospace)">`;
   s += `<rect x="${padL}" y="${padT}" width="${gw}" height="${gh}" fill="#ffffff" stroke="#8fa3ba"/>`;
+  // the console's chart under the cells: blue = sea, white = land
+  s += `<image href="/static/map.jpg" x="${padL}" y="${padT}" width="${gw}" height="${gh}" preserveAspectRatio="xMidYMid slice"/>`;
   // cell lines
   for (let c=0;c<=W;c++){ const x=xOf(c), M=(c%5===0);
     s+=`<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT+gh}" stroke="${M?'#8fa3ba':'#dfe5ec'}" stroke-width="${M?0.7:0.4}"/>`; }
@@ -714,6 +720,8 @@ function toast(msg, ok=true){
 }
 
 document.getElementById('applybtn').onclick=async()=>{
+  const onLand = checkLand();
+  if (onLand.length && !confirm(`These are on land and will be moved to the nearest sea:\n\n${onLand.join('\n')}\n\nApply anyway?`)) return;
   const c=collect();
   const res=await fetch('/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(c)});
   const data=await res.json();
@@ -763,7 +771,42 @@ function showCfg(c){
   document.getElementById('numUsvs').value=(cfg.usvs||[]).length;
   document.getElementById('numBoats').value=(cfg.boats||[]).length;
   renderUsvs(); renderBoats(); renderComms(); drawRefGrid();
+  checkLand();
 }
+
+// ---- sea / land: warn about starts and exits that fall on land ----
+let LAND = new Set();
+function landProblems(){
+  const out = [];
+  const mark = (inp, what) => {
+    const v = (inp.value||'').trim().toUpperCase();
+    const bad = v && LAND.has(v);
+    if (inp.dataset.t0 === undefined) inp.dataset.t0 = inp.title || '';
+    inp.classList.toggle('onland', bad);
+    inp.title = bad ? `${v} is on land — it will be moved to the nearest sea` : inp.dataset.t0;
+    if (bad) out.push(`${what} ${v}`);
+  };
+  document.querySelectorAll('#usvRows .usvrow').forEach((r,i)=>{
+    const inp = r.querySelector('.ustart'); if (inp) mark(inp, `USV-${i+1} start`); });
+  document.querySelectorAll('#boatRows tr').forEach((r,i)=>{
+    const s = r.querySelector('.bstart'); if (s) mark(s, `B${i+1} start`);
+    const e = r.querySelector('.bexit'); if (e && !e.disabled) mark(e, `B${i+1} exit`); });
+  return out;
+}
+function checkLand(){
+  const bad = landProblems();
+  const box = document.getElementById('landWarn');
+  if (!bad.length){ box.style.display='none'; return bad; }
+  box.innerHTML = `⚠ <b>On land:</b> ${bad.join(', ')}. When the mission starts these are moved to the nearest sea `
+    + `(an exit moves to the nearest stretch of open sea on the map edge). Pick a blue cell on the reference map to place them exactly.`;
+  box.style.display='block';
+  return bad;
+}
+fetch('/landcells').then(r=>r.json()).then(d=>{ LAND = new Set(d.labels||[]); checkLand(); }).catch(()=>{});
+document.addEventListener('input', e=>{ if (e.target.matches('.ustart,.bstart,.bexit')) checkLand(); });
+document.addEventListener('change', ()=>setTimeout(checkLand, 0));
+new MutationObserver(()=>checkLand()).observe(document.getElementById('boatRows'), {childList:true});
+new MutationObserver(()=>checkLand()).observe(document.getElementById('usvRows'), {childList:true});
 load();
 </script>
 </body>

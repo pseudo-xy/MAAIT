@@ -485,6 +485,9 @@ class World(BaseModel):
     agent_wrong_forced: int = 0       #   made wrong by the setting
     agent_wrong_own: int = 0          #   the agent's own mistakes (before the number was reached)
     agent_wrong_extra: int = 0        # agent's own mistakes AFTER the number was reached
+    # Sea/land from the console's chart (land.py). When on, boats and USVs
+    # route around land and never end a step on it.
+    land: bool = False
 
     def usv(self, usv_id: str) -> USV | None:
         return next((u for u in self.usvs if u.id == usv_id), None)

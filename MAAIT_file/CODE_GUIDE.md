@@ -626,6 +626,28 @@ mission log, and writes the two result files.
 
 ---
 
+## land.py — sea and land (keeps everything on the water)
+
+The console draws a real chart (`web/static/map.jpg`) under the grid. `land.py`
+holds the matching sea/land mask (`data/land_mask.npy`, 200 x 125 cells, built
+by `tools/make_land_mask.py` — re-run it if the chart changes) and the helpers:
+
+- `is_land(world, p)` / `to_water(world, p)` — test a point / move it to the nearest sea.
+- `route(world, pos, goal)` — where to steer now so the path goes around land
+  (the goal itself when the straight line is clear; otherwise the furthest point
+  in sight along the shortest sea path, from a cached Dijkstra field per goal).
+- `keep_off_land(world, old, new)` — stop or slide a step so it never ends on land.
+- `water_edge_point(...)` / `random_water_edge_point(...)` — exits and spawns at sea.
+- `land_labels()` — A1 labels that are mostly land (the settings page warns about them).
+
+It is on for every world built from settings (`World.land`, config key
+`"land"`, default true) and off otherwise, so unit-test worlds are unchanged.
+Hooks: USV `move_towards` / `move_towards_avoiding` / `rtb_step`, the MDP agent's
+`step_toward` (via the truth-free `Observation.land` and `land.MapView`), boat
+`_move_towards` / `escort_exit_step` / goal picking, friendly spawns, starts and
+exits in `world_from_config`, and an end-of-tick safety net in the engine. A
+manual USV on a fixed patrol heading stops at the coast like it would at an edge.
+
 ## Quick "I want to change X" index
 
 | I want to change... | File | What to edit |

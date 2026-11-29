@@ -510,6 +510,14 @@ async def map_image():
     return FileResponse(path, media_type="image/jpeg")
 
 
+@app.get("/landcells")
+async def land_cells() -> dict:
+    """Map labels (A1 style, 40 x 25 reference grid) that are mostly land on the
+    console's chart — the settings page warns about starts/exits there."""
+    from ..land import land_labels
+    return {"labels": land_labels()}
+
+
 @app.get("/gridref")
 async def gridref_page() -> HTMLResponse:
     """Standalone labelled grid, opened from the settings page in a new window so

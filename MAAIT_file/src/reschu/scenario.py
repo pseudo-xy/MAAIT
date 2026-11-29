@@ -10,6 +10,16 @@ from __future__ import annotations
 
 import random
 
+from . import land
+
+
+class _LandProbe:
+    """Just enough of a World for land.py while the World is being built."""
+    land = True
+
+    def __init__(self, grid):
+        self.grid = grid
+
 from .models import Boat, CommsSchedule, CommsWindow, Grid, USV, World
 from .types import Behavior, Classification, CommsState, USVMode, Vec2
 
@@ -404,11 +414,15 @@ def world_from_config(cfg: dict) -> World:
     # --- USVs ---
     # RNG for the randomize-once placement of labels within their map blocks.
     place_rng = random.Random(cfg.get("placement_seed", 20259))
+    # sea/land from the console's chart: on unless the config turns it off
+    use_land = bool(cfg.get("land", True))
 
     usvs = []
     for i, u in enumerate(cfg.get("usvs", []) or [], start=1):
         mode = _MODE_BY_NAME.get(str(u.get("mode", "llm")).lower(), USVMode.LLM)
         pos = _resolve_start(u.get("start"), grid, place_rng)
+        if use_land:
+            pos = land.to_water(_LandProbe(grid), pos)   # a start on land moves to sea
         kwargs = dict(id=f"USV-{i}", position=pos, start_pos=pos, mode=mode)
         if mode is USVMode.MANUAL:
             # manual USV patrols east from t=0 until the operator redirects it
@@ -476,6 +490,8 @@ def world_from_config(cfg: dict) -> World:
         true_class = _CLASS_BY_NAME.get(str(b.get("true_class", "civilian")).lower(),
                                         Classification.CIVILIAN)
         pos = _resolve_start(b.get("start"), grid, place_rng)
+        if use_land:
+            pos = land.to_water(_LandProbe(grid), pos)
         bk = dict(
             id=f"B{i}", position=pos, start_pos=pos,
             true_class=true_class, behavior=behavior,
@@ -487,6 +503,9 @@ def world_from_config(cfg: dict) -> World:
             if ep is not None:
                 # snap to the nearest edge so it actually leaves the map
                 bk["exit_point"] = _snap_to_edge(ep, grid)
+                if use_land:   # exit through the nearest stretch of open sea
+                    bk["exit_point"] = land.water_edge_point(_LandProbe(grid),
+                                                             bk["exit_point"])
         if behavior is Behavior.STANDOFF:
             tier = str(b.get("tier", "low")).lower()
             bk["standoff_speed"] = _STANDOFF_SPEED_BY_TIER.get(tier, 4.0)
@@ -520,7 +539,8 @@ def world_from_config(cfg: dict) -> World:
                  # older configs used "greedy_wrong_ids" for this setting
                  agent_wrong_ids=_count("agent_wrong_ids" if "agent_wrong_ids" in cfg
                                         else "greedy_wrong_ids"),
-                 mission_minutes=mission_minutes)
+                 mission_minutes=mission_minutes,
+                 land=use_land)
 
 
 def default_config() -> dict:

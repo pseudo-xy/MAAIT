@@ -18,6 +18,8 @@ from .behaviors import UNITS_PER_KNOT_MIN
 from .identification import identify_range
 from .models import USV, World
 from .types import Vec2
+from .land import (route as land_route, keep_off_land, enabled as land_enabled,
+                   water_edge_point)
 
 
 def usv_step_distance(usv: USV, dt_min: float, speed_knots: float | None = None) -> float:
@@ -75,7 +77,15 @@ def move_towards(usv: USV, target: Vec2, world: World, dt_min: float,
     of overshooting. Also updates the USV heading to face travel direction. While
     travelling, a small wave-induced sway is added so the path isn't dead
     straight (it settles exactly on the target when arriving). `speed_knots`, if
-    given, overrides the USV's own speed (to match a boat when circling/escorting)."""
+    given, overrides the USV's own speed (to match a boat when circling/escorting).
+    With land on, the USV steers around it (land.route) and never ends on it."""
+    return keep_off_land(world, usv.position,
+                         _move_towards_raw(usv, land_route(world, usv.position, target),
+                                           world, dt_min, speed_knots))
+
+
+def _move_towards_raw(usv: USV, target: Vec2, world: World, dt_min: float,
+                      speed_knots: float | None = None) -> Vec2:
     to_target = target - usv.position
     dist = to_target.length()
     if dist == 0:
@@ -121,6 +131,13 @@ def move_towards_avoiding(
     boat's true class. Used for AGENT transit; the manual USV does not auto-avoid.
     """
     from .engine import danger_zone_radius  # local import to avoid a cycle
+    start = usv.position
+    target = land_route(world, start, target)   # around land first
+    return keep_off_land(world, start, _avoid_raw(usv, target, world, dt_min,
+                                                  exclude_boat_id, danger_zone_radius))
+
+
+def _avoid_raw(usv, target, world, dt_min, exclude_boat_id, danger_zone_radius):
     to_target = target - usv.position
     dist = to_target.length()
     if dist == 0:
@@ -729,4 +746,6 @@ def rtb_step(usv: USV, world: World, dt_min: float) -> Vec2:
         Vec2(x=x, y=h),     # top
     ]
     target = min(edges, key=lambda p: usv.position.distance_to(p))
+    if land_enabled(world):
+        target = water_edge_point(world, usv.position)   # leave by sea
     return move_towards(usv, target, world, dt_min)

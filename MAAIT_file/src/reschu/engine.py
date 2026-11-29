@@ -17,6 +17,7 @@ import asyncio
 import random
 from collections.abc import Awaitable, Callable
 
+from . import land
 from .assignment import assign_all, reassign_free_agents
 from .manual_engagement import keep_on_mode_switch, update_manual_engagements
 from .behaviors import step_boat
@@ -110,6 +111,13 @@ class SimulationEngine:
             pos = Vec2(x=rng.uniform(0, w), y=0.0); head = Vec2(x=0.0, y=1.0)
         else:  # top
             pos = Vec2(x=rng.uniform(0, w), y=h); head = Vec2(x=0.0, y=-1.0)
+        exit_point = None
+        if land.enabled(self.world):
+            # enter from the sea, and leave by sea somewhere across the map
+            pos = land.random_water_edge_point(self.world, rng)
+            inward = Vec2(x=w / 2, y=h / 2) - pos
+            head = inward.normalized() if inward.length() > 0 else head
+            exit_point = land.random_water_edge_point(self.world, rng, far_from=pos)
         new_id = f"B{self._next_boat_num}"
         self._next_boat_num += 1
         self.world.boats.append(
@@ -120,6 +128,7 @@ class SimulationEngine:
                 true_class=Classification.FRIENDLY,
                 behavior=Behavior.FRIENDLY,
                 straight_heading=head,  # aim inward across the grid
+                exit_point=exit_point,
                 spawned_min=round(self.world.mission_time_min, 3),
             )
         )
@@ -149,6 +158,7 @@ class SimulationEngine:
         # 2) move every boat by its behavior. Iterate a snapshot: a friendly
         #    reaching the edge appends a new boat, which must not be processed
         #    until the next tick.
+        prev_pos = {id(e): e.position for e in [*w.boats, *w.usvs]}
         for boat in list(w.boats):
             was_on_grid = not boat.left_grid
             boat.position = step_boat(boat, w, self.dt_min, self.rng)
@@ -195,6 +205,13 @@ class SimulationEngine:
         #     the manual USV are exempt — being close there is intentional or the
         #     operator's responsibility).
         resolve_separation(w, self.dt_min)
+
+        # 3a') sea only: nothing ends a tick on land (a safety net behind the
+        #      routing in the movement code, e.g. after a separation nudge)
+        if land.enabled(w):
+            for e in [*w.boats, *w.usvs]:
+                if id(e) in prev_pos:
+                    e.position = land.keep_off_land(w, prev_pos[id(e)], e.position)
 
         # 3b) eliminate any USV that has entered an aggressive boat's danger zone
         #     (it "sees" the USV and attacks). Eliminated USVs are removed from
