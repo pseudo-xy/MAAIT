@@ -58,7 +58,7 @@ def test_enemy_eliminated_after_the_ai_circling_time():
     n = round(CIRCLE_DURATION_MIN / DT)
     for _ in range(n - 2):
         _keep_near(w); eng.tick()
-    assert not w.boats[0].eliminated and 0.9 < circle_progress(w.boats[0]) < 1
+    assert not w.boats[0].eliminated and 0.8 < circle_progress(w.boats[0]) < 1
     for _ in range(3):
         _keep_near(w); eng.tick()
     b = w.boats[0]
@@ -70,7 +70,7 @@ def test_time_out_of_range_does_not_count_but_is_kept():
     w = _world("enemy", agent=False)
     eng = SimulationEngine(w, dt_min=DT, seed=0, assign_at_start=False)
     manual_identify(w, "M", "B1", Perception.ENEMY)
-    for _ in range(20):
+    for _ in range(6):                       # part of the 15 s circle
         _keep_near(w); eng.tick()
     p = circle_progress(w.boats[0])
     for _ in range(60):
@@ -123,7 +123,7 @@ def test_timeline_switch_to_ai_keeps_the_contact_and_finishes_the_circle():
     w = _world("enemy")
     eng = SimulationEngine(w, dt_min=DT, seed=0, assign_at_start=False)
     manual_identify(w, "M", "B1", Perception.ENEMY)
-    for _ in range(30):                      # half a minute of manual circling
+    for _ in range(7):                       # about half of the 15 s of circling
         _keep_near(w); eng.tick()
     t = w.mission_time_min
     w.usvs[0].mode_schedule = [
@@ -133,7 +133,7 @@ def test_timeline_switch_to_ai_keeps_the_contact_and_finishes_the_circle():
     m, b = w.usvs[0], w.boats[0]
     assert m.mode is USVMode.LLM and m.assigned_target_id == "B1"
     assert b.manual_handler is None and w.usvs[1].assigned_target_id != "B1"
-    for _ in range(40):                      # the rest of the minute, by the AI
+    for _ in range(40):                      # the rest of the circle, by the AI
         eng.tick()
         if b.eliminated:
             break

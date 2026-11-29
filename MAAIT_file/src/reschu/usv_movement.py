@@ -236,10 +236,10 @@ ESCORT_OFFSET = 1.8
 # How long a USV circles an enemy before the enemy is eliminated. Defined in REAL
 # seconds (what the operator watches), converted to simulation minutes using the
 # playback pacing. The slider runs the sim in real time at 1x (1 real sec = 1 sim
-# sec = 1/60 sim-min), so 10 real seconds = 10 sim-seconds = 0.1667 sim-minutes.
-CIRCLE_DURATION_REAL_SEC = 60.0
+# sec = 1/60 sim-min), so 15 real seconds = 15 sim-seconds = 0.25 sim-minutes.
+CIRCLE_DURATION_REAL_SEC = 15.0
 _SIM_MIN_PER_REAL_SEC = 1.0 / 60.0  # real-time at slider 1x
-CIRCLE_DURATION_MIN = CIRCLE_DURATION_REAL_SEC * _SIM_MIN_PER_REAL_SEC  # = 1.0
+CIRCLE_DURATION_MIN = CIRCLE_DURATION_REAL_SEC * _SIM_MIN_PER_REAL_SEC  # = 0.25
 
 
 def circle_radius(grid) -> float:

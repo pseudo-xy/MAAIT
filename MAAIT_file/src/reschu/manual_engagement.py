@@ -8,7 +8,7 @@ controls (double-click the USV, click where to go):
                  exit edge); the operator follows it out manually. The escort
                  start is logged at the ID, the end when it leaves the map.
   * ENEMY     -> the operator circles it manually. Once the manual USV has spent
-                 CIRCLE_DURATION_MIN (the same 1 minute an AI USV circles) within
+                 CIRCLE_DURATION_MIN (the same 15 seconds an AI USV circles) within
                  identification range of it, the enemy is eliminated, exactly as
                  when an AI USV circles it. Time outside that range does not count
                  (the clock pauses; it does not reset).

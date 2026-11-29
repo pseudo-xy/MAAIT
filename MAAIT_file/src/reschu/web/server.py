@@ -652,6 +652,9 @@ async def replay_page() -> HTMLResponse:
 # --------------------------------------------------------------------------- #
 
 
+from ..usv_movement import CIRCLE_DURATION_REAL_SEC as _CIRCLE_SEC  # noqa: E402
+
+
 def _circle_progress(boat) -> float:
     from ..manual_engagement import circle_progress
     return circle_progress(boat)
@@ -677,6 +680,7 @@ def _boat_payload(boat, world) -> dict:
         "operator_task": (None if boat.manual_handler is None else
                           "circle" if boat.perceived_class.value == "enemy" else "escort"),
         "circle_progress": round(_circle_progress(boat), 3),
+        "circle_total_s": _CIRCLE_SEC,
         # --- ground truth: researcher panel only, never drawn on the map ---
         "truth": {
             "true_class": boat.true_class.value,
