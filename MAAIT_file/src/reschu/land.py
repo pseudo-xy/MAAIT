@@ -37,8 +37,8 @@ _CELLS_PATH = Path(__file__).parent / "data" / "land_cells.txt"
 # Boats and USVs are drawn bigger than one cell, so they keep this many cells
 # clear of the coast (BUFFER: never closer; ROUTE_BUFFER: paths are planned
 # this far off, where the sea allows).
-BUFFER = 2
-ROUTE_BUFFER = 3
+BUFFER = 3
+ROUTE_BUFFER = 4
 
 
 def _grow(a: np.ndarray, n: int) -> np.ndarray:
