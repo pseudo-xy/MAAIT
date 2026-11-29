@@ -1,7 +1,7 @@
 """Sea and land.
 
 The console draws a real chart (web/static/map.jpg) under the grid. This module
-holds the matching sea/land mask (data/land_mask.npy, built by
+holds the matching sea/land map (data/land_cells.txt, built by
 tools/make_land_mask.py) and the helpers that keep boats and USVs on the water:
 
   * is_land(world, p)          — is this point on land?
@@ -16,9 +16,10 @@ tools/make_land_mask.py) and the helpers that keep boats and USVs on the water:
 Everything is a no-op unless world.land is True, so worlds built without the
 chart (unit tests, the old demo scenarios) behave exactly as before.
 
-The mask is in map fractions, not grid units: column 0..MASK_W-1 runs left to
-right, row 0..MASK_H-1 runs top to bottom. Every MAAIT grid (40x25, 80x50,
-120x75) has the same 1.6 aspect, so one mask fits them all.
+The land map is the LARGE map's 120 x 75 cells (data/land_cells.txt, built by
+tools/make_land_mask.py and hand-editable). Positions are mapped by fraction of
+the map, so the same cells also serve the medium (80 x 50) and small (40 x 25)
+maps, which have the same 1.6 aspect.
 """
 from __future__ import annotations
 
@@ -31,25 +32,46 @@ import numpy as np
 
 from .types import Vec2
 
-_MASK_PATH = Path(__file__).parent / "data" / "land_mask.npy"
+_CELLS_PATH = Path(__file__).parent / "data" / "land_cells.txt"
+
+# Boats and USVs are drawn bigger than one cell, so they keep this many cells
+# clear of the coast (BUFFER: never closer; ROUTE_BUFFER: paths are planned
+# this far off, where the sea allows).
+BUFFER = 2
+ROUTE_BUFFER = 3
+
+
+def _grow(a: np.ndarray, n: int) -> np.ndarray:
+    """Grow True cells by n cells in every direction (8-connected)."""
+    out = a.copy()
+    for _ in range(n):
+        g = out.copy()
+        g[1:, :] |= out[:-1, :]; g[:-1, :] |= out[1:, :]
+        g[:, 1:] |= out[:, :-1]; g[:, :-1] |= out[:, 1:]
+        g[1:, 1:] |= out[:-1, :-1]; g[:-1, :-1] |= out[1:, 1:]
+        g[1:, :-1] |= out[:-1, 1:]; g[:-1, 1:] |= out[1:, :-1]
+        out = g
+    return out
+
+
+@lru_cache(maxsize=1)
+def land_cells() -> np.ndarray:
+    """The land cells of the large (120 x 75) map, row 0 = top: True = land.
+    Read from data/land_cells.txt ('#' land, '.' sea), which can be hand-edited."""
+    rows = [ln.strip() for ln in _CELLS_PATH.read_text().splitlines() if ln.strip()]
+    return np.array([[ch == "#" for ch in ln] for ln in rows], dtype=bool)
 
 
 @lru_cache(maxsize=1)
 def _mask() -> np.ndarray:
-    return np.load(_MASK_PATH).astype(bool)          # True = land
+    """Where nothing may be: land plus a BUFFER-cell strip of coast."""
+    return _grow(land_cells(), BUFFER)
 
 
 @lru_cache(maxsize=1)
 def _navigable() -> np.ndarray:
-    """Water cells used for route planning: the sea with the land grown by one
-    cell, so planned paths keep a small gap from the coast."""
-    land = _mask()
-    grown = land.copy()
-    grown[1:, :] |= land[:-1, :]
-    grown[:-1, :] |= land[1:, :]
-    grown[:, 1:] |= land[:, :-1]
-    grown[:, :-1] |= land[:, 1:]
-    return ~grown
+    """Water used for route planning: kept ROUTE_BUFFER cells off the land."""
+    return ~_grow(land_cells(), ROUTE_BUFFER)
 
 
 @lru_cache(maxsize=2)
@@ -145,7 +167,7 @@ def to_water(world, p: Vec2) -> Vec2:
     if not is_land(world, p):
         return p
     r, c = _to_cell(world, p)
-    ri, ci = _nearest_cell("water")
+    ri, ci = _nearest_cell("nav")
     return _cell_centre(world, int(ri[r, c]), int(ci[r, c]))
 
 
@@ -233,7 +255,7 @@ def keep_off_land(world, old: Vec2, new: Vec2) -> Vec2:
 # ------------------------------------------------------------------ map edge
 @lru_cache(maxsize=1)
 def _edge_water_cells() -> list[tuple[int, int]]:
-    land = _mask()
+    land = ~_navigable()          # exits and spawns in open sea, off the coast
     H, W = land.shape
     cells = set()
     for c in range(W):
@@ -279,16 +301,18 @@ def random_water_edge_point(world, rng, far_from: Vec2 | None = None) -> Vec2:
 
 
 def land_labels(cols: int = 40, rows: int = 25) -> list[str]:
-    """Map labels (A1 = top-left, 40 x 25 reference grid) whose cell is mostly
-    land — used by the settings page to warn about starts/exits on land."""
-    land = _mask().astype(float)
-    H, W = land.shape
+    """Map labels (A1 = top-left, 40 x 25 reference grid) where at least half of
+    the label's block is land — the settings page warns about starts/exits
+    there. (Any start or exit on land or in the coast strip is moved to the
+    nearest open sea; near the coast that is only a cell or two.)"""
+    blocked = land_cells().astype(float)
+    H, W = blocked.shape
     out = []
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXY"
     for r in range(rows):
         r0, r1 = int(r * H / rows), int((r + 1) * H / rows)
         for c in range(cols):
             c0, c1 = int(c * W / cols), int((c + 1) * W / cols)
-            if land[r0:r1, c0:c1].mean() > 0.5:
+            if blocked[r0:r1, c0:c1].mean() >= 0.5:
                 out.append(f"{letters[r]}{c + 1}")
     return out
