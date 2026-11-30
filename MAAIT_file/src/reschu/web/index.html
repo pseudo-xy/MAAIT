@@ -222,7 +222,7 @@
   #menu button{ display:block; width:100%; text-align:left; background:none; border:0;
     color:var(--ink); padding:7px 10px; border-radius:5px; cursor:pointer; font-size:13px; }
   #menu button:hover{ background:rgba(57,160,255,.14); }
-  #menu .sub{ color:var(--muted); font-size:11px; padding:6px 10px 2px; }
+  #menu .sub{ color:var(--muted); font-size:11px; padding:6px 10px 2px; white-space:normal; max-width:230px; line-height:1.35; }
   #menu .row{ display:flex; gap:4px; padding:0 6px 4px; }
   #menu .row button{ text-align:center; border:1px solid var(--edge); }
   #tooltip { position:absolute; z-index:25; pointer-events:none; display:none;
@@ -1217,7 +1217,25 @@ function openMenu(px, py, b){
       menu.style.display='none';
     };
   });
-  menu.style.left = (px+12)+'px'; menu.style.top = (py+12)+'px'; menu.style.display='block';
+  placeOnMap(menu, px, py);
+}
+
+// Put a popup next to the clicked point but always fully inside the map, so it
+// never ends up under the message panels or the side panels: it opens to the
+// lower-right of the point, flips left / up when that would leave the map, and
+// is finally clamped to the map's edges.
+function placeOnMap(el, px, py){
+  el.style.visibility = 'hidden'; el.style.display = 'block';
+  el.style.left = '0px'; el.style.top = '0px';
+  const W = cv.clientWidth, H = cv.clientHeight, ox = cv.offsetLeft, oy = cv.offsetTop;
+  const mw = el.offsetWidth, mh = el.offsetHeight, gap = 12, pad = 4;
+  let x = px + gap, y = py + gap;
+  if (x + mw > W - pad) x = px - gap - mw;          // flip to the left
+  if (y + mh > H - pad) y = py - gap - mh;          // flip upward
+  x = Math.max(pad, Math.min(x, W - mw - pad));     // then keep it inside
+  y = Math.max(pad, Math.min(y, H - mh - pad));
+  el.style.left = (ox + x) + 'px'; el.style.top = (oy + y) + 'px';
+  el.style.visibility = '';
 }
 
 function classify(boat_id, perceived){
@@ -1247,9 +1265,12 @@ function renderStepper(){
 function openStepper(px, py, currentSpeed){
   stepperSpeed = currentSpeed;
   renderStepper();
-  stepper.style.left = Math.max(4, px-108) + 'px';
-  stepper.style.top  = Math.max(4, py-40) + 'px';
   stepper.style.display = 'block';
+  // same rule as the classify menu: left of the USV, but never off the map
+  const W = cv.clientWidth, H = cv.clientHeight;
+  const sw = stepper.offsetWidth, sh = stepper.offsetHeight;
+  stepper.style.left = Math.max(4, Math.min(px-108, W - sw - 4)) + 'px';
+  stepper.style.top  = Math.max(4, Math.min(py-40,  H - sh - 4)) + 'px';
 }
 document.addEventListener('click', (e)=>{
   if (!stepper.contains(e.target)) stepper.style.display='none';
