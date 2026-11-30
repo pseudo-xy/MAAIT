@@ -1,0 +1,150 @@
+{
+ "grid": {
+  "width": 120.0,
+  "height": 75.0
+ },
+ "mission_minutes": 10.0,
+ "agent_wrong_ids": 2,
+ "usvs": [
+  {
+   "start": "L4",
+   "fuel_start": 100,
+   "mode": "manual",
+   "timeline": [
+    {
+     "mode": "manual",
+     "from": 0,
+     "to": 1,
+     "start_min": 0,
+     "end_min": 10
+    }
+   ],
+   "modes": [
+    "manual"
+   ]
+  },
+  {
+   "start": "F27",
+   "fuel_start": 55,
+   "mode": "mdp",
+   "timeline": [
+    {
+     "mode": "mdp",
+     "from": 0,
+     "to": 1,
+     "start_min": 0,
+     "end_min": 10
+    }
+   ],
+   "modes": [
+    "mdp"
+   ]
+  },
+  {
+   "start": "F22",
+   "fuel_start": 100,
+   "mode": "greedy",
+   "timeline": [
+    {
+     "mode": "greedy",
+     "from": 0,
+     "to": 1,
+     "start_min": 0,
+     "end_min": 10
+    }
+   ],
+   "modes": [
+    "greedy"
+   ]
+  },
+  {
+   "start": "P5",
+   "fuel_start": 100,
+   "mode": "greedy",
+   "timeline": [
+    {
+     "mode": "greedy",
+     "from": 0,
+     "to": 1,
+     "start_min": 0,
+     "end_min": 10
+    }
+   ],
+   "comms": [
+    {
+     "state": "near_edge",
+     "start": 3,
+     "dur": 1
+    },
+    {
+     "state": "out_of_range",
+     "start": 4,
+     "dur": 2
+    }
+   ],
+   "modes": [
+    "greedy"
+   ]
+  }
+ ],
+ "boats": [
+  {
+   "true_class": "enemy",
+   "behavior": "aggressive",
+   "start": "K19",
+   "known": false,
+   "tier": "high"
+  },
+  {
+   "true_class": "enemy",
+   "behavior": "standoff",
+   "start": "B2",
+   "known": false,
+   "tier": "low"
+  },
+  {
+   "true_class": "friendly",
+   "behavior": "friendly",
+   "start": "V3",
+   "known": false,
+   "tier": "n/a",
+   "exit": "M1"
+  },
+  {
+   "true_class": "friendly",
+   "behavior": "friendly",
+   "start": "M31",
+   "known": false,
+   "tier": "n/a",
+   "exit": "N40"
+  },
+  {
+   "true_class": "enemy",
+   "behavior": "aggressive",
+   "start": "N12",
+   "known": false,
+   "tier": "high"
+  },
+  {
+   "true_class": "civilian",
+   "behavior": "civilian",
+   "start": "G2",
+   "known": false,
+   "tier": "n/a"
+  },
+  {
+   "true_class": "enemy",
+   "behavior": "standoff",
+   "start": "N20",
+   "known": false,
+   "tier": "med"
+  },
+  {
+   "true_class": "civilian",
+   "behavior": "civilian",
+   "start": "P28",
+   "known": false,
+   "tier": "n/a"
+  }
+ ]
+}

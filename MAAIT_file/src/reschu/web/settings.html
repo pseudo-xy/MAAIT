@@ -796,7 +796,7 @@ function landProblems(){
 function checkLand(){
   const bad = landProblems();
   const box = document.getElementById('landWarn');
-  if (!bad.length){ box.style.display='none'; return bad; }
+  if (!bad.length){ box.style.display='none'; box.innerHTML=''; return bad; }
   box.innerHTML = `⚠ <b>On land:</b> ${bad.join(', ')}. When the mission starts these are moved to the nearest sea `
     + `(an exit moves to the nearest stretch of open sea on the map edge). Pick a blue cell on the reference map to place them exactly.`;
   box.style.display='block';

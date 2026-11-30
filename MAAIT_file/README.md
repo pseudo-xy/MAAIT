@@ -49,6 +49,25 @@ This prints the mission log and writes **`results/demo_run.csv`** (overwritten
 each run) — one row per boat per timestep with position, nearest agent USV,
 distance, identification status, and perceived class/threat.
 
+## Batch runs (compare scenarios without the console)
+
+`tools/run_batch.py` plays whole missions many times with the AI teammates only
+(USV-1, the participant's USV, is held still) and prints average outcomes per
+scenario: contacts identified, enemies removed, friendlies that left the map,
+USVs lost, and average time to identify a boat. The four study scenarios are in
+`experiments/` (they can also be loaded in Settings with **Import file**).
+
+```bash
+# Scenario C vs D, all-MDP and all-Greedy teammates, 100 runs each
+python tools/run_batch.py experiments/scenario_C.json experiments/scenario_D.json --ai mdp greedy --runs 100
+
+# Practice 1 vs Practice 2, teammates as written in the files
+python tools/run_batch.py experiments/practice_1.json experiments/practice_2.json --runs 60
+```
+
+Add `--csv runs.csv` to keep every single run. A mission takes about 1–2
+seconds of computer time; the runs are spread over all CPU cores.
+
 ## Run the tests
 
 ```bash
