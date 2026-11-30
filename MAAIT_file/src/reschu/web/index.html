@@ -776,10 +776,14 @@ function draw() {
            Math.abs(_x1-_x0), Math.abs(_y1-_y0));
   ctx.clip();
 
-  // background chart, cropped (cover) to the grid's aspect ratio
+  // background chart. It must line up exactly with the simulator's land map
+  // (data/land_cells.txt), which is built from the chart centre-cropped to the
+  // grid's own 1.6 aspect. So crop the chart that same fixed way and stretch it
+  // over the grid rectangle with the grid (cells may be non-square on screen) —
+  // never re-crop it to the screen's shape, or land drawn and land simulated drift apart.
   if (MAP_IMG.complete && MAP_IMG.naturalWidth){
     const gw = state.grid.width*m.sx, gh = state.grid.height*m.sy;
-    const ia = MAP_IMG.naturalWidth/MAP_IMG.naturalHeight, ga = gw/gh;
+    const ia = MAP_IMG.naturalWidth/MAP_IMG.naturalHeight, ga = state.grid.width/state.grid.height;
     let sw = MAP_IMG.naturalWidth, sh = MAP_IMG.naturalHeight, sx0 = 0, sy0 = 0;
     if (ia > ga){ sw = sh*ga; sx0 = (MAP_IMG.naturalWidth-sw)/2; }
     else        { sh = sw/ga; sy0 = (MAP_IMG.naturalHeight-sh)/2; }
