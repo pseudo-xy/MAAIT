@@ -1267,7 +1267,9 @@ function updatePanels(){
   opBody.innerHTML='';
   for (const b of state.boats){
     const pc = b.identified ? b.perceived_class : 'unknown';
-    const preview = b.preview_video
+    // the stored clip is offered only once the contact has an ID (to review
+    // the call); an unknown contact shows no link
+    const preview = (b.identified && b.preview_video)
       ? `<a href="#" class="previewlink" data-vid="${b.preview_video}">▶ view</a>`
       : '—';
     opBody.insertAdjacentHTML('beforeend', `
