@@ -351,28 +351,22 @@
   .side .card.contactscard .scroll { flex:0 1 auto !important; min-height:0; max-height:var(--contacts-h, 230px); }
   .side .card.healthcard .healthlist { flex:0 1 auto; min-height:0; max-height:var(--health-h, 120px); overflow-y:auto; }
 
-  /* ---- 16:9 camera frames (preview options, ?frames=a or ?frames=b) ---- */
-  /* A: the bottom row grows until every frame is 16:9 across the full width */
-  body.f169a .wrap { grid-template-rows:minmax(0,1fr) auto; }
-  body.f169a .camvidrow { height:auto !important; align-items:start; }
-  body.f169a .camvidrow .camgrid { flex:0 0 auto; grid-template-rows:none !important; grid-auto-rows:auto; }
-  body.f169a .camvidrow .camtile { aspect-ratio:16/9; }
-  body.f169a .camvidrow .videopanel { flex:0 0 auto; aspect-ratio:16/9; min-height:0; }
-  /* B: the bottom row keeps its height; frames are sized to 16:9 by fitFrames() and centred */
-  body.f169b .camvidrow .card { align-items:center; }
-  body.f169b .camvidrow .card > :first-child { align-self:stretch; }
-  body.f169b .camvidrow .camgrid, body.f169b .camvidrow .videopanel { flex:0 0 auto; }
-  /* C: like A, but the camera row sits under the map only; the side panels run full height */
-  body.f169c .wrap { grid-template-rows:minmax(0,1fr) auto; }
-  body.f169c .wrap > .side { grid-row:1 / span 2; }
-  body.f169c .wrap > .camvidrow { grid-column:2; height:auto !important; align-items:start; }
-  body.f169c .camvidrow .camgrid { flex:0 0 auto; grid-template-rows:none !important; grid-auto-rows:auto; }
-  body.f169c .camvidrow .camtile { aspect-ratio:16/9; }
-  body.f169c .camvidrow .videopanel { flex:0 0 auto; aspect-ratio:16/9; min-height:0; }
+  /* ---- Layout v4: bottom row = legend | camera feeds | video panel ---- */
+  /* camera frames and the Video Panel are 16:9 (sized by fitFrames());
+     the legend takes whatever width is left, next to the message box */
+  .wrap { grid-template-rows:minmax(0,1fr) auto; }
+  .wrap > .camvidrow { grid-column:2 / span 2; grid-row:2; margin-top:0;
+          height:var(--bottom-h, clamp(190px, 32vh, 380px));
+          grid-template-columns:minmax(130px,1fr) auto auto; }
+  .camvidrow .camcard, .camvidrow .vidcard { align-items:center; }
+  .camvidrow .camcard > .panelhead, .camvidrow .vidcard > .panelhead { align-self:stretch; }
+  .camvidrow .camgrid, .camvidrow .videopanel { flex:0 0 auto; }
+  .legendcard .legendlist { display:flex; flex-direction:column; gap:12px; padding:6px 4px; }
+  .legendcard .lgitem { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text, #1f2937); }
+  .legendcard canvas { width:28px; height:28px; flex:0 0 28px; border:0 !important; background:none !important; box-shadow:none !important; }
 </style>
 </head>
 <body class="prestart">
-<script>{const f=new URLSearchParams(location.search).get("frames"); if(f) document.body.classList.add("f169"+f);}</script>
 <header>
   <div class="title">MAAIT</div>
   <div class="clock" id="clock">t = — min</div>
@@ -447,12 +441,6 @@
         </div>
       </div>
     </div>
-    <div class="legend" style="padding:8px 4px;">
-      <span><span class="dot" style="background:var(--enemy)"></span>enemy</span>
-      <span><span class="dot" style="background:var(--friendly)"></span>friendly</span>
-      <span><span class="dot" style="background:var(--civilian)"></span>civilian</span>
-      <span><span class="dot" style="background:var(--unknown)"></span>unknown</span>
-    </div>
 
   </div>
 
@@ -477,6 +465,15 @@
   </div>
   <!-- CAMERA FEEDS + VIDEO (bottom row, under the map and the side panels) -->
   <div class="camvidrow">
+    <div class="card legendcard">
+      <div class="panelhead">Legend</div>
+      <div class="legendlist">
+        <div class="lgitem"><canvas data-icon="enemy"></canvas>enemy</div>
+        <div class="lgitem"><canvas data-icon="friendly"></canvas>friendly</div>
+        <div class="lgitem"><canvas data-icon="civilian"></canvas>civilian</div>
+        <div class="lgitem"><canvas data-icon="unknown"></canvas>unknown</div>
+      </div>
+    </div>
     <div class="card camcard">
       <div class="panelhead camhead">Camera Feeds</div>
       <div id="camgrid" class="camgrid"></div>
@@ -505,6 +502,35 @@ let hoverBoat = null;
 const COLORS = {
   enemy:'#ff5a6e', friendly:'#3fc7ff', civilian:'#8aa0b8', unknown:'#ffd23f'
 };
+
+// Legend: the same markers the map draws (enemy diamond, friendly "F" and
+// civilian "C" circles, unknown "?" clover), at the map's size.
+function drawLegendIcons(){
+  document.querySelectorAll('.legendcard canvas[data-icon]').forEach(c => {
+    const dpr = window.devicePixelRatio || 1, S = 28;
+    c.width = S*dpr; c.height = S*dpr;
+    const g = c.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,S,S);
+    const cls = c.dataset.icon, cx = S/2, cy = S/2;
+    g.fillStyle = COLORS[cls]; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 1.5;
+    if (cls === 'unknown'){
+      const R=6.6, off=4.6, lobes=[[cx,cy-off],[cx+off,cy],[cx,cy+off],[cx-off,cy]];
+      g.lineWidth = 2;
+      for (const [x,y] of lobes){ g.beginPath(); g.arc(x,y,R,0,Math.PI*2); g.stroke(); }
+      for (const [x,y] of lobes){ g.beginPath(); g.arc(x,y,R,0,Math.PI*2); g.fill(); }
+    } else {
+      g.beginPath();
+      if (cls === 'enemy'){ g.moveTo(cx,cy-12); g.lineTo(cx+12,cy); g.lineTo(cx,cy+12); g.lineTo(cx-12,cy); g.closePath(); }
+      else g.arc(cx,cy,11,0,Math.PI*2);
+      g.fill(); g.stroke();
+    }
+    const letter = {unknown:'?', friendly:'F', civilian:'C'}[cls];
+    if (letter){
+      g.fillStyle = '#0a1420'; g.font = `bold ${cls==='unknown'?12:14}px sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(letter, cx, cy+0.5);
+    }
+  });
+}
+drawLegendIcons();
 
 // ---- websocket ----
 const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -879,22 +905,22 @@ function draw() {
     const rtb = u.rtb, dry = u.out_of_fuel;
     if (dry) {
       // out of fuel: dead in the water — grey marker with a red outline, no arrow
-      ctx.beginPath(); ctx.arc(cx,cy,14,0,Math.PI*2);
+      ctx.beginPath(); ctx.arc(cx,cy,11,0,Math.PI*2);
       ctx.fillStyle = '#9aa3ad'; ctx.fill();
       ctx.strokeStyle = '#c0392b'; ctx.lineWidth=2.4; ctx.stroke();
       ctx.fillStyle = '#c0392b'; ctx.font='bold 13px var(--sans)'; ctx.textAlign='center';
       ctx.fillText('0%', cx, cy+5);
       ctx.font='19px var(--sans)';
-      ctx.fillText(`${u.id} · NO FUEL`, cx, cy+32);
+      ctx.fillText(`${u.id} · NO FUEL`, cx, cy+29);
       continue;
     }
     // heading arrow (points the way it's travelling), just outside the marker
-    drawHeadingArrow(cx, cy, u.hx, u.hy, 14, rtb ? '#8a94a0' : '#1d3557');
-    ctx.beginPath(); ctx.arc(cx,cy,14,0,Math.PI*2);
+    drawHeadingArrow(cx, cy, u.hx, u.hy, 11, rtb ? '#8a94a0' : '#1d3557');
+    ctx.beginPath(); ctx.arc(cx,cy,11,0,Math.PI*2);
     ctx.fillStyle = rtb ? '#6b7280' : USV_BLUE; ctx.fill();   // gray when RTB
     ctx.strokeStyle = rtb ? '#8a94a0' : '#0b2a6b'; ctx.lineWidth=2.4; ctx.stroke();
     ctx.fillStyle = rtb ? '#6b7280' : '#1d3557'; ctx.font='19px var(--sans)'; ctx.textAlign='center';
-    ctx.fillText(rtb ? `${u.id} · RTB` : usvLabel(u), cx, cy+32);
+    ctx.fillText(rtb ? `${u.id} · RTB` : usvLabel(u), cx, cy+29);
 
     // manual USV: a clickable speed pill (double-click it to open the stepper)
     if (u.mode==='manual') {
@@ -902,7 +928,7 @@ function draw() {
       ctx.font='14px var(--sans)'; ctx.textAlign='left';
       const tw = ctx.measureText(label).width;
       const pad=7, ph=22, pw=tw+2*pad;
-      const px=cx-pw-13, py=cy-ph/2;   // sit just left of the USV
+      const px=cx-pw-10, py=cy-ph/2;   // sit just left of the USV
       ctx.fillStyle='#12324a'; ctx.strokeStyle='rgba(90,210,255,0.6)'; ctx.lineWidth=1;
       roundRect(ctx, px, py, pw, ph, 5); ctx.fill(); ctx.stroke();
       ctx.fillStyle='#8fe3ff'; ctx.textBaseline='middle';
@@ -937,7 +963,7 @@ function draw() {
       // quatrefoil / clover: four overlapping round lobes (matches the mockup).
       // Fill each lobe (same colour -> reads as one solid clover); a light outer
       // stroke on each lobe gives the scalloped edge without harsh inner seams.
-      const R=8.8, off=6.4;
+      const R=6.6, off=4.6;            // same overall size as the civilian/friendly circle
       const lobes=[[cx,cy-off],[cx+off,cy],[cx,cy+off],[cx-off,cy]];
       ctx.strokeStyle='rgba(0,0,0,0.55)'; ctx.lineWidth=2;
       for (const [lx,ly] of lobes){ ctx.beginPath(); ctx.arc(lx,ly,R,0,Math.PI*2); ctx.stroke(); }
@@ -951,7 +977,7 @@ function draw() {
       }
       ctx.fill(); ctx.stroke();
     }
-    if (cls==='unknown'){ ctx.fillStyle='#0a1420'; ctx.font='bold 14px var(--sans)';
+    if (cls==='unknown'){ ctx.fillStyle='#0a1420'; ctx.font='bold 12px var(--sans)';
       ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('?',cx,cy+0.5);
       ctx.textBaseline='alphabetic'; }
     // enemy threat tier letter
@@ -1436,27 +1462,34 @@ new ResizeObserver(() => document.querySelectorAll('#videoPanel video').forEach(
   .observe(document.getElementById('videoPanel'));
 
 
-// Option B (?frames=b): size the camera grid and the Video Panel to the largest
-// 16:9 frames that fit inside their cards (tiles are 16:9 each, so the grid is
-// cols*16 : rows*9), and centre them.
+// Bottom row: the Camera Feeds and Video Panel frames are 16:9. Both cards get
+// the same width (a 16:9 frame at the row's height); the camera grid fits its
+// 16:9 tiles inside that frame (2x2 up to 4 USVs, 4x2 for 8). If the row is too
+// narrow for both at that height, they shrink together. The legend takes the rest.
 function fitFrames(){
-  if (!document.body.classList.contains('f169b')) return;
-  const fit = (el, ratio) => {
-    const card = el.parentElement, head = card.firstElementChild;
-    const cs = getComputedStyle(card);
-    const W = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const H = card.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
-              - (head && head !== el ? head.offsetHeight + 4 : 0);
-    let w = W, h = W / ratio;
-    if (h > H){ h = H; w = H * ratio; }
-    el.style.width = Math.floor(w) + 'px'; el.style.height = Math.floor(h) + 'px';
-  };
-  const grid = document.getElementById('camgrid');
+  const row = document.querySelector('.camvidrow');
+  const camcard = row.querySelector('.camcard'), vidcard = row.querySelector('.vidcard');
+  const grid = document.getElementById('camgrid'), vp = document.getElementById('videoPanel');
+  const cs = getComputedStyle(vidcard);
+  const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const head = vidcard.firstElementChild.offsetHeight + 4;
+  const gap = parseFloat(getComputedStyle(row).columnGap) || 12;
+  let h = row.clientHeight - padY - head;                  // frame height from the row
+  const maxW = (row.clientWidth - 130 - 2*gap) / 2 - padX;  // leave >=130px for the legend
+  let w = h * 16/9;
+  if (w > maxW){ w = maxW; h = w * 9/16; }
+  w = Math.floor(w); h = Math.floor(h);
+  vp.style.width = w + 'px'; vp.style.height = h + 'px';
+  camcard.style.width = vidcard.style.width = (w + padX) + 'px';
   const cols = parseInt(grid.dataset.cols || '2'), rows = parseInt(grid.dataset.rows || '2');
-  fit(grid, (cols*16)/(rows*9));
-  fit(document.getElementById('videoPanel'), 16/9);
+  const r = (cols*16)/(rows*9);
+  let gw = w, gh = w / r;
+  if (gh > h){ gh = h; gw = h * r; }
+  grid.style.width = Math.floor(gw) + 'px'; grid.style.height = Math.floor(gh) + 'px';
 }
 window.addEventListener('resize', fitFrames);
+new ResizeObserver(fitFrames).observe(document.querySelector('.camvidrow'));
 
 function syncTiles(container, usvs, big){
   const have = {};
