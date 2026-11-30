@@ -30,6 +30,7 @@ Measures (averages per mission, with the standard error in brackets):
     enemies_out     enemies removed by circling
     friendlies_out  friendlies that left the map
     usvs_lost       USVs lost to aggressive boats
+    usvs_no_fuel    USVs that ran out of fuel (dead in the water)
     id_time_min     average time to identify a boat (an unidentified boat
                     counts as the full mission length)
 """
@@ -50,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from reschu.engine import SimulationEngine  # noqa: E402
 from reschu.scenario import world_from_config  # noqa: E402
 
-MEASURES = ["identified", "enemies_out", "friendlies_out", "usvs_lost", "id_time_min"]
+MEASURES = ["identified", "enemies_out", "friendlies_out", "usvs_lost", "usvs_no_fuel", "id_time_min"]
 DT_MIN = 1.0 / 60.0  # one simulated second per step, as in the console
 
 
@@ -91,6 +92,7 @@ def one_run(job: tuple) -> dict:
         "friendlies_out": sum(1 for b in orig if b.true_class.value == "friendly"
                               and b.left_grid and not b.eliminated),
         "usvs_lost": sum(1 for u in world.usvs if u.eliminated) + (n_usvs - len(world.usvs)),
+        "usvs_no_fuel": sum(1 for u in world.usvs if u.out_of_fuel),
         "id_time_min": st.mean(first_id.get(i, minutes) for i in start_boats),
     }
 
@@ -100,6 +102,7 @@ LABELS = {
     "enemies_out": "Enemies removed",
     "friendlies_out": "Friendlies that left the map",
     "usvs_lost": "USVs lost",
+    "usvs_no_fuel": "USVs out of fuel",
     "id_time_min": "Time to identify a boat (min)",
 }
 

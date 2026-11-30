@@ -856,7 +856,18 @@ function draw() {
   for (const u of state.usvs) {
     if (u.left_grid) continue;   // returned to base: gone from the map
     const cx=m.X(u.x), cy=m.Y(u.y);
-    const rtb = u.rtb;
+    const rtb = u.rtb, dry = u.out_of_fuel;
+    if (dry) {
+      // out of fuel: dead in the water — grey marker with a red outline, no arrow
+      ctx.beginPath(); ctx.arc(cx,cy,14,0,Math.PI*2);
+      ctx.fillStyle = '#9aa3ad'; ctx.fill();
+      ctx.strokeStyle = '#c0392b'; ctx.lineWidth=2.4; ctx.stroke();
+      ctx.fillStyle = '#c0392b'; ctx.font='bold 13px var(--sans)'; ctx.textAlign='center';
+      ctx.fillText('0%', cx, cy+5);
+      ctx.font='19px var(--sans)';
+      ctx.fillText(`${u.id} · NO FUEL`, cx, cy+32);
+      continue;
+    }
     // heading arrow (points the way it's travelling), just outside the marker
     drawHeadingArrow(cx, cy, u.hx, u.hy, 14, rtb ? '#8a94a0' : '#1d3557');
     ctx.beginPath(); ctx.arc(cx,cy,14,0,Math.PI*2);
@@ -1322,7 +1333,7 @@ function simRunning(){ return !!(state && !state.awaiting_start && state.now_min
 // the same clip is still showing, so it doesn't restart on every frame.
 function buildTile(u, big){
   const seen = simRunning() ? u.camera : null;   // {boat_id, video} or null
-  const offline = u.left_grid || u.rtb;
+  const offline = u.left_grid || u.rtb || u.out_of_fuel;
   const tile = document.createElement('div');
   tile.className = (big ? 'bigtile' : 'camtile') + (!big && u.id===selectedVideoUsv ? ' sel' : '');
   tile.dataset.usv = u.id;
@@ -1330,9 +1341,10 @@ function buildTile(u, big){
 
   if (offline){
     tile.classList.add('offline');
+    tile.dataset.offkey = 'off' + (u.out_of_fuel ? '-dry' : u.left_grid ? '-gone' : '-rtb');
     tile.innerHTML = `<div class="cid">${big ? usvLabel(u) : u.id}</div>
-      ${big?`<div class="empty">${u.left_grid?'RTB — OFF GRID':'RETURNING TO BASE'}</div>`
-           :`<div class="noglyph"></div><div class="nolbl">${u.left_grid?'RTB — OFF GRID':'RETURNING'}</div>`}`;
+      ${big?`<div class="empty">${u.out_of_fuel?'OUT OF FUEL — NO POWER':u.left_grid?'RTB — OFF GRID':'RETURNING TO BASE'}</div>`
+           :`<div class="noglyph"></div><div class="nolbl">${u.out_of_fuel?'OUT OF FUEL':u.left_grid?'RTB — OFF GRID':'RETURNING'}</div>`}`;
     return tile;
   }
   const st = _camStatus(u);
@@ -1393,11 +1405,11 @@ function syncTiles(container, usvs, big){
   usvs.forEach(u=>{
     const old = have[u.id];
     const seen = simRunning() ? u.camera : null;
-    const offline = u.left_grid || u.rtb;
-    const newKey = offline ? 'off' : (seen ? seen.video : 'idle');
+    const offline = u.left_grid || u.rtb || u.out_of_fuel;
+    const newKey = offline ? ('off' + (u.out_of_fuel ? '-dry' : u.left_grid ? '-gone' : '-rtb')) : (seen ? seen.video : 'idle');
     if (old && container.contains(old)){
       const vid = old.querySelector('video');
-      const oldKey = vid ? vid.dataset.key : (old.classList.contains('offline') ? 'off' : 'idle');
+      const oldKey = vid ? vid.dataset.key : (old.dataset.offkey || 'idle');
       const selChanged = !big && ((u.id===selectedVideoUsv) !== old.classList.contains('sel'));
       if (oldKey === newKey && !selChanged){
         if(!big) old.classList.toggle('sel', u.id===selectedVideoUsv);
@@ -1484,7 +1496,7 @@ function renderHealth(){
   if (!host || !state) return;
   host.innerHTML = '';
   for (const u of state.usvs){
-    const gone = u.left_grid;                       // exited after RTB -> grey row
+    const gone = u.left_grid || u.out_of_fuel;      // exited after RTB, or out of fuel -> grey row
     const fuel = Math.max(0, Math.round(u.fuel_pct));
     // single battery cell: fill width = fuel%, colour green >50, yellow >25, red below
     const fillCol = fuel > 50 ? '#3fbf4f' : fuel > 25 ? '#e6952b' : '#e0403f';

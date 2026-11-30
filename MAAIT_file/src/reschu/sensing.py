@@ -97,7 +97,7 @@ def smoothing_alpha(r: float, noise: float = 1.0) -> float:
 def range_ratio(boat: Boat, world: World) -> float:
     """True distance from the boat to the nearest active USV, in ID ranges."""
     idr = identify_range(world.grid)
-    live = [u for u in world.usvs if not u.left_grid and not u.eliminated]
+    live = [u for u in world.usvs if not u.left_grid and not u.eliminated and not u.out_of_fuel]
     if not live:
         return float("inf")
     return min(boat.position.distance_to(u.position) for u in live) / idr

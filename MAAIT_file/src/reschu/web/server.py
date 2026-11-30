@@ -207,6 +207,8 @@ def _write_results_csv(world, config: dict,
         "mean_time_to_id_min": mean_id,
         "median_time_to_id_min": median_id,
         "usvs_lost": usvs_eliminated,
+        "usvs_out_of_fuel": sum(1 for u in usvs if u.out_of_fuel),
+        "usvs_out_of_fuel_at_min": "|".join(f"{u.id}@{u.out_of_fuel_min}" for u in usvs if u.out_of_fuel),
         "agent_wrong_ids_set": world.agent_wrong_ids,
         "agent_ids_made": world.agent_ids_made,
         "agent_wrong_ids_counted": world.agent_wrong_counted,
@@ -756,6 +758,8 @@ def _usv_activity(usv, world) -> str:
         return "eliminated"
     if usv.left_grid:
         return "off_grid"
+    if usv.out_of_fuel:
+        return "out_of_fuel"
     if usv.rtb:
         return "returning_to_base"
     if usv.mode.value == "manual":
@@ -797,8 +801,8 @@ def _usv_seen_boat(usv, world):
       * off to the side, or behind+crossing            -> no clip.
     """
     import math
-    if usv.left_grid:
-        return None
+    if usv.left_grid or usv.out_of_fuel:
+        return None                       # no power: camera off
     det = identify_range(world.grid) * 1.5
     FRONT_COS = math.cos(math.radians(45))   # ~0.707 : +/-45 deg forward cone
     APPROACH_MIN = 0.35                       # closing dot above this = approaching
@@ -886,6 +890,7 @@ def _usv_payload(usv, world) -> dict:
         "agent_on": usv.mode.is_agent(),
         "rtb": usv.rtb,
         "left_grid": usv.left_grid,
+        "out_of_fuel": usv.out_of_fuel,
     }
 
 
@@ -896,7 +901,7 @@ def _manual_links(world) -> list[dict]:
     these to see which contacts are identifiable right now, and picks which to
     classify first — several links can be active at once."""
     manual = next((u for u in world.usvs if u.mode.value == "manual"), None)
-    if manual is None or manual.rtb or manual.left_grid:
+    if manual is None or manual.rtb or manual.left_grid or manual.out_of_fuel:
         return []
     links = []
     for b in world.boats:
@@ -1052,9 +1057,16 @@ async def ws(sock: WebSocket) -> None:
                 msg_queue.append(_messages.make_incoming(u, w))  # says "comms lost"
         # any USV that recovered drops out of the set so it can report again
         msg_state["was_oor"] = oor_now
+        # a USV that just ran out of fuel sends one last "out of fuel" message
+        dry = {u.id for u in w.usvs if u.out_of_fuel and not u.left_grid}
+        for u in w.usvs:
+            if u.id in dry and u.id not in msg_state.setdefault("was_dry", set()):
+                msg_queue.append(_messages.make_incoming(u, w))
+        msg_state["was_dry"] = dry
 
         live = [u for u in w.usvs
-                if not u.left_grid and u.comms_state.value != "out_of_range"]
+                if not u.left_grid and not u.out_of_fuel
+                and u.comms_state.value != "out_of_range"]
         if live:
             msg_state["ticks_since"] += 1
             if msg_state["ticks_since"] >= MSG_EVERY_TICKS:

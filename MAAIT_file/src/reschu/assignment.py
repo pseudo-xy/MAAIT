@@ -94,7 +94,7 @@ def reassign_free_agents(world: World) -> None:
             continue
         # a USV returning to base (or already gone/eliminated) must NOT be given a
         # new boat — it has disengaged and is heading for the edge to exit.
-        if u.rtb or u.left_grid or u.eliminated:
+        if u.rtb or u.left_grid or u.eliminated or u.out_of_fuel:
             continue
         boat = _pick_unworked_boat(u, world, taken)
         if boat is not None:
@@ -135,6 +135,7 @@ def retarget_usv(world: World, usv_id: str, boat_id: str,
     usv = world.usv(usv_id)
     boat = world.boat(boat_id) if boat_id else None
     if (usv is None or not usv.mode.is_agent() or usv.eliminated or usv.left_grid
+            or usv.out_of_fuel
             or boat is None or boat.left_grid):
         return None
     if usv.assigned_target_id != boat.id:

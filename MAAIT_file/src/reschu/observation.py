@@ -139,7 +139,7 @@ def observe(usv: USV, world: World, now_min: float) -> Observation:
     team = [
         TeamView(id=u.id, position=u.position)
         for u in world.usvs
-        if u.id != usv.id and not u.left_grid and not u.eliminated
+        if u.id != usv.id and not u.left_grid and not u.eliminated and not u.out_of_fuel
     ]
     return Observation(
         now_min=now_min,

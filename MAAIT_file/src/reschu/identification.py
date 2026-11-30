@@ -148,7 +148,7 @@ def auto_identify(world: World, rng: random.Random | None = None,
 
     attempted: list[str] = []
     for usv in world.usvs:
-        if not usv.mode.is_agent():
+        if not usv.mode.is_agent() or usv.out_of_fuel:
             continue
         if usv.mode is USVMode.MDP:
             continue  # the MDP declares classes itself (see apply_declarations)
@@ -193,6 +193,8 @@ def apply_declarations(world: World, agent_rng: random.Random | None = None) -> 
         if req is None:
             continue
         usv.pending_declaration = None
+        if usv.out_of_fuel:
+            continue
         boat_id, as_class = req
         boat = world.boat(boat_id)
         if boat is None or boat.left_grid:
@@ -230,7 +232,7 @@ def manual_identify(
     boat = world.boat(boat_id)
     if usv is None or boat is None:
         return False
-    if usv.mode is not USVMode.MANUAL:
+    if usv.mode is not USVMode.MANUAL or usv.out_of_fuel:
         return False
     if not _in_range(usv, boat.position, world.grid):
         return False

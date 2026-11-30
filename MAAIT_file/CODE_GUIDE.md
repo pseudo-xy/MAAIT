@@ -626,6 +626,16 @@ mission log, and writes the two result files.
 
 ---
 
+## Fuel
+
+Fuel drops `FUEL_PER_TICK_PCT` = 0.1% per tick (one simulated second), i.e. 6% per
+mission minute (engine.py). Below 20% a USV can no longer be sent home (RTB,
+`USV.rtb_blocked_reason`). At 0% it is **out of fuel** (`USV.out_of_fuel`): it
+stops where it is and does nothing more — no moving, identifying, circling,
+escorting or RTB; its contact goes back to the team, its camera goes dark, and it
+sends one last "Out of fuel" message. The console shows it grey with "NO FUEL".
+A USV starting at S% falls below 20% at (S-20)/6 minutes and runs dry at S/6.
+
 ## land.py — sea and land (keeps everything on the water)
 
 The console draws a real chart (`web/static/map.jpg`) under the grid. `land.py`

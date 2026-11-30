@@ -39,6 +39,10 @@ SPEED_JITTER_CLAMP = 3.0  # clip the fluctuation at +/- this many std-devs
 # times grid.range_scale (Small x1 = 1.5, Medium x2 = 3.0, Large x3 = 4.5) so it
 # stays the same fraction of each map. Use danger_zone_radius(grid) for the scaled
 # value. The circling radius (see usv_movement) is scaled to stay just outside it.
+# Fuel burned per tick (one simulated second): 0.1% -> 6% per mission minute.
+# A USV starting at 50% falls below the 20% RTB limit at 5:00 and runs dry at 8:20.
+FUEL_PER_TICK_PCT = 0.1
+
 DANGER_ZONE_RADIUS = 1.5
 
 
@@ -181,8 +185,13 @@ class SimulationEngine:
         for usv in w.usvs:
             if usv.left_grid:
                 continue  # returned to base: gone from the sim
-            # drain fuel: 1% per 10 ticks
-            usv.fuel_pct = max(0.0, usv.fuel_pct - 0.1)
+            if usv.out_of_fuel:
+                continue  # dead in the water: does nothing more
+            # drain fuel: 1% per 10 ticks (6% per mission minute)
+            usv.fuel_pct = max(0.0, usv.fuel_pct - FUEL_PER_TICK_PCT)
+            if usv.fuel_pct <= 0.0:
+                self._run_out_of_fuel(usv)
+                continue
             # RTB: head straight for the nearest edge and exit
             if usv.rtb:
                 usv.position = rtb_step(usv, w, self.dt_min)
@@ -302,6 +311,29 @@ class SimulationEngine:
                 survivors.append(u)
         if len(survivors) != len(w.usvs):
             w.usvs[:] = survivors
+
+    def _run_out_of_fuel(self, usv) -> None:
+        """Fuel hit 0%: the USV stops where it is and drops everything it was
+        doing (its contact goes back to the team)."""
+        from .usv_movement import _release
+        w = self.world
+        usv.out_of_fuel = True
+        usv.out_of_fuel_min = round(w.mission_time_min, 3)
+        usv.fuel_pct = 0.0
+        if usv.assigned_target_id is not None:
+            _release(usv, w.boat(usv.assigned_target_id), w.mission_time_min)
+        usv.assigned_target_id = None
+        usv.circling_since_min = None
+        usv.intercept_target_id = None
+        usv.manual_destination = None
+        usv.manual_heading = None
+        usv.rtb = False
+        usv.pending_declaration = None
+        for b in w.boats:
+            if b.manual_handler == usv.id:
+                b.manual_handler = None
+            if getattr(b, "claimed_by", None) == usv.id:
+                b.claimed_by = None
 
     # ------------------------------------------------------------------ #
     async def run(

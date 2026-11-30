@@ -377,6 +377,10 @@ class USV(BaseModel):
 
     # Fuel remaining, as a percentage (100 = full). Drains slowly each tick.
     fuel_pct: float = 100.0          # set per USV in settings ("fuel start %")
+    # Fuel ran out (0%): the USV is dead in the water — it stays where it is and
+    # does nothing more (no moving, identifying, circling, escorting or RTB).
+    out_of_fuel: bool = False
+    out_of_fuel_min: float | None = None   # mission time it ran out
 
     # Return-to-base state. When the operator clicks RTB, rtb is set True and the
     # USV heads for the nearest edge and exits; once off the grid, left_grid is
@@ -407,6 +411,8 @@ class USV(BaseModel):
         RTB_MIN_FUEL_PCT the USV can no longer return to base."""
         if self.comms_state.value == "out_of_range":
             return "out of comms range"
+        if self.out_of_fuel:
+            return "out of fuel"
         if self.fuel_pct < RTB_MIN_FUEL_PCT:
             return f"fuel below {RTB_MIN_FUEL_PCT:g}%"
         return None

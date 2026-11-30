@@ -632,7 +632,7 @@ def resolve_separation(world: World, dt_min: float) -> None:
             continue
         ents.append(("boat", b, False))
     for u in world.usvs:
-        if getattr(u, "stationary", False):
+        if getattr(u, "stationary", False) or u.out_of_fuel:
             continue
         ents.append(("usv", u, _usv_is_exempt(u, world)))
 

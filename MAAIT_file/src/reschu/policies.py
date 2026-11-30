@@ -199,7 +199,7 @@ class MDPPolicy(Policy):
         self._coord_t = obs.now_min
         from .mdp.assignment import TeamMember
         team = [u for u in world.usvs if u.mode is USVMode.MDP
-                and not (u.rtb or u.left_grid or u.eliminated)]
+                and not (u.rtb or u.left_grid or u.eliminated or u.out_of_fuel)]
         held = {u.assigned_target_id for u in world.usvs
                 if u not in team and u.assigned_target_id is not None}
         members = []

@@ -33,6 +33,8 @@ def _usv_status_phrase(usv, world) -> str:
 
     if usv.left_grid:
         return "Returned to base, offline."
+    if usv.out_of_fuel:
+        return "Out of fuel. Dead in the water, unable to move or identify."
     if usv.rtb:
         return f"Returning to base. Fuel {fuel}%."
 
@@ -165,7 +167,7 @@ def _topic_answer(topic: str, usv, world) -> str:
 def _reply_phrase(usv, world, prompt: str, rng: random.Random) -> str:
     """A USV's reply to an operator message: the full status for a general
     question, otherwise only what was asked (no opener such as 'Roger')."""
-    if usv.left_grid:
+    if usv.left_grid or usv.out_of_fuel:
         return _usv_status_phrase(usv, world)
     # "fuel status" asks about fuel; "status" alone asks for everything
     topics = [t for t in _asked_topics(prompt) if t != "status"]

@@ -73,7 +73,7 @@ def update_manual_engagements(world: World, now_min: float, dt_min: float) -> li
         if hid is None or boat.left_grid:
             continue
         usv = world.usv(hid)
-        if (usv is None or usv.eliminated or usv.left_grid or usv.rtb
+        if (usv is None or usv.eliminated or usv.left_grid or usv.rtb or usv.out_of_fuel
                 or not boat.identified
                 or boat.perceived_class not in (Perception.ENEMY, Perception.FRIENDLY)):
             boat.manual_handler = None       # hand the contact back to the team
