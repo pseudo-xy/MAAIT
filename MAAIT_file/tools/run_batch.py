@@ -95,6 +95,55 @@ def one_run(job: tuple) -> dict:
     }
 
 
+LABELS = {
+    "identified": "Contacts identified (of 8)",
+    "enemies_out": "Enemies removed",
+    "friendlies_out": "Friendlies that left the map",
+    "usvs_lost": "USVs lost",
+    "id_time_min": "Time to identify a boat (min)",
+}
+
+
+def _mean_se(vals):
+    m = st.mean(vals)
+    se = st.stdev(vals) / len(vals) ** 0.5 if len(vals) > 1 else 0.0
+    return m, se
+
+
+def report(rows: list, runs: int) -> None:
+    """One small table per teammate mode: a row per measure, a column per
+    scenario. With exactly two scenarios it adds the difference and says
+    whether it is bigger than chance (more than 2 standard errors)."""
+    scenarios = list(dict.fromkeys(r["scenario"] for r in rows))
+    ais = list(dict.fromkeys(r["ai"] for r in rows))
+    two = len(scenarios) == 2
+    lw = max(len(v) for v in LABELS.values()) + 2
+    cw = max(14, *(len(n) + 2 for n in scenarios))
+    for ai in ais:
+        title = f"Teammates: {ai}   ({runs} runs per scenario; average per mission, ± standard error)"
+        head = f"{'':<{lw}}" + "".join(f"{n:>{cw}}" for n in scenarios)
+        if two:
+            head += f"{'difference':>14}  real?"
+        print(title)
+        print("=" * len(head))
+        print(head)
+        print("-" * len(head))
+        for m in MEASURES:
+            stats = [_mean_se([r[m] for r in rows if r["ai"] == ai and r["scenario"] == n])
+                     for n in scenarios]
+            line = f"{LABELS[m]:<{lw}}" + "".join(f"{f'{mu:.2f} ± {se:.2f}':>{cw}}" for mu, se in stats)
+            if two:
+                (m1, s1), (m2, s2) = stats
+                diff, se_d = m2 - m1, (s1 ** 2 + s2 ** 2) ** 0.5
+                real = "YES" if se_d > 0 and abs(diff) > 2 * se_d else "no"
+                line += f"{diff:>+14.2f}  {real}"
+            print(line)
+        print()
+    if two:
+        print(f"difference = {scenarios[1]} minus {scenarios[0]}. "
+              "'YES' means it is more than twice its standard error, so probably not chance.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("configs", nargs="+", help="scenario files (JSON, as saved from Settings)")
@@ -114,27 +163,15 @@ def main() -> None:
             c = with_ai(cfg, ai)
             jobs += [(name, ai, c, s) for s in range(a.first_seed, a.first_seed + a.runs)]
 
-    print(f"{len(jobs)} missions on {a.workers} cores ...", flush=True)
+    print(f"Running {len(jobs)} missions on {a.workers} cores ...", flush=True)
+    rows = []
     with Pool(a.workers) as pool:
-        rows = []
         for i, r in enumerate(pool.imap_unordered(one_run, jobs, chunksize=2), 1):
             rows.append(r)
-            if i % max(1, len(jobs) // 20) == 0:
-                print(f"  {i}/{len(jobs)}", flush=True)
-
-    groups: dict[tuple, list] = {}
-    for r in rows:
-        groups.setdefault((r["scenario"], r["ai"]), []).append(r)
-    head = f"{'scenario':<16}{'AI':<12}" + "".join(f"{m:>18}" for m in MEASURES)
-    print("\n" + head + "\n" + "-" * len(head))
-    for (name, ai), rs in groups.items():
-        cells = []
-        for m in MEASURES:
-            vals = [r[m] for r in rs]
-            se = st.stdev(vals) / len(vals) ** 0.5 if len(vals) > 1 else 0.0
-            cells.append(f"{st.mean(vals):>10.2f} ({se:.2f})")
-        print(f"{name:<16}{ai:<12}" + "".join(f"{c:>18}" for c in cells))
-    print("\n(average per mission, standard error in brackets)")
+            bar = "#" * (30 * i // len(jobs))
+            print(f"\r  [{bar:<30}] {i}/{len(jobs)}", end="", flush=True)
+    print("\n")
+    report(rows, a.runs)
 
     if a.csv:
         with open(a.csv, "w", newline="") as f:
