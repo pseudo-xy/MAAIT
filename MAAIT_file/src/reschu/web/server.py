@@ -818,15 +818,26 @@ def _usv_seen_boat(usv, world):
     if best is None:
         return None
 
+    return {"boat_id": best.id, "video": _clip_for(usv, best)}
+
+
+def _clip_for(usv, boat):
+    """The camera clip for `boat` as seen from `usv`, chosen by where the boat is
+    relative to the USV's heading and how it is moving (see _usv_seen_boat)."""
+    import math
+    FRONT_COS = math.cos(math.radians(45))
+    APPROACH_MIN = 0.35
+    CROSS_MAX = 0.5
+    best = boat
+    to_boat = best.position - usv.position
+    dist = to_boat.length()
+    if dist < 1e-6:
+        return _boat_video_key(best, "front")
     # geometry gate: which sector is the boat in relative to the USV heading?
     #   FRONT cone (+/-45 deg of heading): classify motion -> front/crossing/away
     #   REAR  cone (+/-45 deg of the OPPOSITE of heading): we only have the boat-
     #         facing/approaching clip -> 'behind' (other rear motions: no clip yet)
     #   sides: no clip.
-    to_boat = best.position - usv.position
-    dist = to_boat.length()
-    if dist < 1e-6:
-        return None
     uh = usv.heading.normalized()
     dir_to_boat = Vec2(x=to_boat.x / dist, y=to_boat.y / dist)
     fwd_dot = uh.x * dir_to_boat.x + uh.y * dir_to_boat.y   # +1 ahead, -1 behind
@@ -861,7 +872,7 @@ def _usv_seen_boat(usv, world):
         else:
             scenario = "side_away"         # off to the side, moving away from the USV
 
-    return {"boat_id": best.id, "video": _boat_video_key(best, scenario)}
+    return _boat_video_key(best, scenario)
 
 
 def _usv_payload(usv, world) -> dict:
@@ -936,13 +947,21 @@ def _state_payload(world) -> dict:
     # capture the pre-identification camera clip for each boat: for every USV,
     # what it currently sees; if that boat is still unidentified, remember the
     # clip so the operator can replay it after ID (from the Contacts panel).
-    for u in world.usvs:
-        seen = _usv_seen_boat(u, world)
-        if seen is None:
+    # Every unidentified boat near a working USV keeps the latest clip of it
+    # (from the closest USV), not only the one boat each camera shows; and any
+    # boat that gets an ID - right or wrong - without a clip gets one from the
+    # nearest USV, so every identified contact has a "view" link.
+    live = [u for u in world.usvs if not u.left_grid and not u.out_of_fuel]
+    det = identify_range(world.grid) * 1.5
+    for b in world.boats:
+        if b.left_grid or not live:
             continue
-        b = world.boat(seen["boat_id"])
-        if b is not None and not b.identified:
-            b.preview_video = seen["video"]
+        if b.identified and b.preview_video is not None:
+            continue
+        near = min(live, key=lambda u: u.position.distance_to(b.position))
+        if not b.identified and near.position.distance_to(b.position) > det:
+            continue
+        b.preview_video = _clip_for(near, b)
     return {
         "type": "state",
         "now_min": round(world.mission_time_min, 2),
