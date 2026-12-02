@@ -1707,8 +1707,16 @@ const SENDER_COLORS = { "USV-1":"#3a76d8","USV-2":"#e0403f","USV-3":"#3fae4a","U
 function fmtTime(mm){ const t=Math.max(0,Math.round((mm||0)*60)); return Math.floor(t/60)+":"+String(t%60).padStart(2,"0"); }
 function escapeHtml(s){ if(!s) return ""; return s.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;"); }
 function usvOutOfRange(id){
+  // can't be messaged: out of comms range, sent home (RTB) or out of fuel
   const u = (window.state && window.state.usvs || []).find(x=>x.id===id);
-  return !!u && (u.left_grid || u.comms_state==='out_of_range');
+  return !!u && (u.left_grid || u.rtb || u.out_of_fuel || u.comms_state==='out_of_range');
+}
+function usvOffReason(id){
+  const u = (window.state && window.state.usvs || []).find(x=>x.id===id);
+  if (!u) return '';
+  if (u.left_grid || u.rtb) return 'Returning to base — off the net';
+  if (u.out_of_fuel) return 'Out of fuel — no power';
+  return 'Comms lost — out of range';
 }
 function renderRecipients(){
   const host=document.getElementById("recipients"); if(!host) return;
@@ -1718,7 +1726,7 @@ function renderRecipients(){
     const ag = (r==="Agent") ? " agent" : "";
     const dis = oor ? " disabled" : "";
     const blink = blinkSenders.has(r) ? " blink" : "";
-    return `<span class="chip${ag}${sel}${dis}${blink}" data-r="${r}"${oor?' title="Comms lost — out of range"':''}>${r}</span>`;
+    return `<span class="chip${ag}${sel}${dis}${blink}" data-r="${r}"${oor?` title="${usvOffReason(r)}"`:''}>${r}</span>`;
   }).join("");
   // only rebuild when something changed, so a blinking button keeps its rhythm
   if (host.dataset.html !== html){ host.innerHTML = html; host.dataset.html = html; }
@@ -1766,7 +1774,10 @@ function ingestMessages(msgs){
   }
   renderThread(); renderIncoming(); renderRecipients();
 }
-function sendMessage(){ const inp=document.getElementById("msgtext"); const text=inp.value.trim(); if(!text) return; if(sock.readyState===1){ sock.send(JSON.stringify({action:"send_message",to:msgRecipient,text})); } inp.value=""; }
+function sendMessage(){ const inp=document.getElementById("msgtext"); const text=inp.value.trim(); if(!text) return;
+  if(msgRecipient.startsWith("USV-") && usvOutOfRange(msgRecipient)){      // RTB / out of range / no fuel
+    inp.value=""; inp.placeholder=`${msgRecipient}: ${usvOffReason(msgRecipient)}. Message not sent.`; return; }
+  if(sock.readyState===1){ sock.send(JSON.stringify({action:"send_message",to:msgRecipient,text})); } inp.value=""; }
 document.getElementById("msgsend").addEventListener("click", sendMessage);
 document.getElementById("msgtext").addEventListener("keydown",(e)=>{ if(e.key==="Enter") sendMessage(); });
 renderRecipients(); renderThread(); renderIncoming();

@@ -194,7 +194,8 @@ def replies_to(text: str, to: str, world, rng: random.Random) -> list[dict]:
     'Agent', or 'BGC'. Only USVs reply for now."""
     out: list[dict] = []
     def reachable(u):
-        return (u is not None and not u.left_grid
+        # a USV sent home (RTB) is off the net, as is one out of comms or fuel
+        return (u is not None and not u.left_grid and not u.rtb and not u.out_of_fuel
                 and u.comms_state.value != "out_of_range")
     if to == "ALL USV":
         targets = [u for u in world.usvs if reachable(u)]

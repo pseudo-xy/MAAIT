@@ -835,7 +835,7 @@ FUEL_ALERT_LEVELS = (30, 25, 20)
 
 
 def _can_talk(u) -> bool:
-    return (not u.left_grid and not u.out_of_fuel
+    return (not u.left_grid and not u.rtb and not u.out_of_fuel
             and u.comms_state.value != "out_of_range")
 
 
@@ -891,7 +891,7 @@ def _alerts(w, st: dict, queue: list) -> None:
     # 4) comms at the edge of range: now, then every 15 s while it lasts
     edge = st.setdefault("edge_next", {})
     for u in w.usvs:
-        if u.left_grid or u.out_of_fuel or u.comms_state.value != "near_edge":
+        if u.left_grid or u.rtb or u.out_of_fuel or u.comms_state.value != "near_edge":
             edge.pop(u.id, None)
             continue
         if u.id not in edge or now + 1e-9 >= edge[u.id]:
@@ -1147,7 +1147,7 @@ async def ws(sock: WebSocket) -> None:
         # "comms lost" message, then stays silent until it recovers. A USV that is
         # out of range is skipped for the ordinary round-robin status reports.
         oor_now = {u.id for u in w.usvs
-                   if not u.left_grid and u.comms_state.value == "out_of_range"}
+                   if not u.left_grid and not u.rtb and u.comms_state.value == "out_of_range"}
         # newly out of range this tick -> emit one comms-lost notice each
         for u in w.usvs:
             if u.id in oor_now and u.id not in msg_state["was_oor"]:
@@ -1155,7 +1155,7 @@ async def ws(sock: WebSocket) -> None:
         # any USV that recovered drops out of the set so it can report again
         msg_state["was_oor"] = oor_now
         # a USV that just ran out of fuel sends one last "out of fuel" message
-        dry = {u.id for u in w.usvs if u.out_of_fuel and not u.left_grid}
+        dry = {u.id for u in w.usvs if u.out_of_fuel and not u.left_grid and not u.rtb}
         for u in w.usvs:
             if u.id in dry and u.id not in msg_state.setdefault("was_dry", set()):
                 msg_queue.append(_messages.make_incoming(u, w))
@@ -1163,8 +1163,9 @@ async def ws(sock: WebSocket) -> None:
 
         _alerts(w, msg_state, msg_queue)
 
+        # a USV sent home (RTB) is off the net: no more messages from it
         live = [u for u in w.usvs
-                if not u.left_grid and not u.out_of_fuel
+                if not u.left_grid and not u.rtb and not u.out_of_fuel
                 and u.comms_state.value != "out_of_range"]
         if live:
             msg_state["ticks_since"] += 1
