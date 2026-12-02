@@ -364,6 +364,30 @@
   .legendcard .legendlist { display:grid; grid-template-columns:repeat(2, max-content); column-gap:28px; row-gap:12px; padding:6px 4px; }
   .legendcard .lgitem { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text, #1f2937); }
   .legendcard canvas { width:28px; height:28px; flex:0 0 28px; border:0 !important; background:none !important; box-shadow:none !important; }
+
+  /* ---- Layout v5: legend (2 x 2) + Health & Status in the bottom-left slot;
+          Contacts takes the whole right column and shows every contact ---- */
+  .wrap > .camvidrow { grid-template-columns:minmax(270px,1fr) auto auto; }
+  .lowerleft { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; }
+  .lowerleft .legendcard { flex:0 0 auto; padding-bottom:8px; }
+  .legendcard .legendlist { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; padding:2px 4px; }
+  .legendcard canvas { width:24px !important; height:24px !important; flex:0 0 24px !important; }
+  .lowerleft .healthcard { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+  .lowerleft .healthcard .healthlist { flex:1 1 auto; min-height:0; max-height:none; overflow-y:auto; }
+  .side .card.contactscard { flex:1 1 auto; }
+  .side .card.contactscard .scroll { flex:1 1 auto !important; max-height:none !important; overflow:hidden !important; }
+  #op-table.compact td, #op-table.compact th { padding-top:var(--crow-pad,4px); padding-bottom:var(--crow-pad,4px); font-size:var(--crow-font,13px); }
+  /* Health & Status in the bottom-left: rows tighten so 4 USVs fit (more scroll) */
+  .lowerleft .healthcard .panelhead { margin-bottom:2px; }
+  .lowerleft .hrow:not(.hhead) { padding-top:var(--hrow-pad,7px); padding-bottom:var(--hrow-pad,7px); }
+  .lowerleft .hrow.hhead { padding:0 0 3px; }
+  .lowerleft .legendcard .panelhead { margin-bottom:4px; }
+  @media (max-height:820px){
+    .lowerleft { gap:8px; }
+    .lowerleft .legendcard { padding-top:8px; padding-bottom:6px; }
+    .lowerleft .legendcard .legendlist { row-gap:2px; }
+    .lowerleft .healthcard { padding-top:8px; padding-bottom:6px; }
+  }
 </style>
 </head>
 <body class="prestart">
@@ -454,17 +478,10 @@
         </table>
       </div>
     </div>
-    <div class="card healthcard">
-      <div class="panelhead">Health &amp; Status</div>
-      <div class="hrow hhead">
-        <div>USV</div><div>Fuel</div><div style="text-align:center">Comms</div>
-        <div style="text-align:center">Agent</div><div style="text-align:center">RTB</div>
-      </div>
-      <div id="healthlist" class="healthlist"></div>
-    </div>
   </div>
   <!-- CAMERA FEEDS + VIDEO (bottom row, under the map and the side panels) -->
   <div class="camvidrow">
+    <div class="lowerleft">
     <div class="card legendcard">
       <div class="panelhead">Legend</div>
       <div class="legendlist">
@@ -473,6 +490,15 @@
         <div class="lgitem"><canvas data-icon="friendly"></canvas>friendly</div>
         <div class="lgitem"><canvas data-icon="unknown"></canvas>unknown</div>
       </div>
+    </div>
+    <div class="card healthcard">
+      <div class="panelhead">Health &amp; Status</div>
+      <div class="hrow hhead">
+        <div>USV</div><div>Fuel</div><div style="text-align:center">Comms</div>
+        <div style="text-align:center">Agent</div><div style="text-align:center">RTB</div>
+      </div>
+      <div id="healthlist" class="healthlist"></div>
+    </div>
     </div>
     <div class="card camcard">
       <div class="panelhead camhead">Camera Feeds</div>
@@ -788,20 +814,32 @@ const MAP_IMG = new Image();
 MAP_IMG.onload = () => { try { draw(); } catch(e){} };
 MAP_IMG.src = '/static/map.jpg';
 
-// Contacts panel shows 8 rows and Health & Status 4 rows; more scroll.
+// Contacts fills the whole right column and shows every contact: when the list
+// grows past the space, the rows get tighter (less padding, then smaller text)
+// instead of scrolling.
 function sizeSidePanels(){
+  const box = document.querySelector('.contactscard .scroll');
   const tbl = document.getElementById('op-table');
-  const head = tbl.tHead ? tbl.tHead.getBoundingClientRect().height : 24;
-  const row = tbl.tBodies[0].rows[0];
-  const rh = row ? row.getBoundingClientRect().height : 26;
-  document.documentElement.style.setProperty('--contacts-h', Math.ceil(head + 8*rh + 2) + 'px');
+  if (!box || !tbl) return;
+  const steps = [[null,null],[4,13],[3,12.5],[2,12],[1,11.5],[0,11],[0,10]];
+  for (const [pad,font] of steps){
+    tbl.classList.toggle('compact', pad !== null);
+    if (pad !== null){ tbl.style.setProperty('--crow-pad', pad+'px'); tbl.style.setProperty('--crow-font', font+'px'); }
+    if (tbl.offsetHeight <= box.clientHeight) break;
+  }
+  box.style.overflowY = tbl.offsetHeight > box.clientHeight ? 'auto' : 'hidden';   // last resort only
+}
+
+// Health & Status (bottom-left): tighten its rows until up to 4 USVs fit.
+function fitHealth(){
   const hl = document.getElementById('healthlist');
-  const hr = hl.firstElementChild;
-  if (hr){
-    const st = getComputedStyle(hl);
-    const gap = parseFloat(st.rowGap) || 0;
-    const h = hr.getBoundingClientRect().height;
-    document.documentElement.style.setProperty('--health-h', Math.ceil(4*h + 3*gap + 2) + 'px');
+  if (!hl) return;
+  const n = Math.min(4, hl.children.length);
+  for (const pad of [7, 5, 4, 3, 2, 1, 0]){
+    hl.style.setProperty('--hrow-pad', pad + 'px');
+    let need = 0;
+    for (let i = 0; i < n; i++) need += hl.children[i].offsetHeight;
+    if (need <= hl.clientHeight + 1) break;
   }
 }
 
@@ -1360,6 +1398,7 @@ function updatePanels(){
   renderCameras();
   renderHealth();
   sizeSidePanels();
+  fitHealth();
 }
 
 // which camera view is selected (visual only for now)
@@ -1476,7 +1515,7 @@ function fitFrames(){
   const head = vidcard.firstElementChild.offsetHeight + 4;
   const gap = parseFloat(getComputedStyle(row).columnGap) || 12;
   let h = row.clientHeight - padY - head;                  // frame height from the row
-  const maxW = (row.clientWidth - 130 - 2*gap) / 2 - padX;  // leave >=130px for the legend
+  const maxW = (row.clientWidth - 270 - 2*gap) / 2 - padX;  // leave >=270px for legend + health
   let w = h * 16/9;
   if (w > maxW){ w = maxW; h = w * 9/16; }
   w = Math.floor(w); h = Math.floor(h);
