@@ -66,6 +66,19 @@ def make_incoming(usv, world) -> dict:
     }
 
 
+def alert(sender: str, text: str, world) -> dict:
+    """An important incoming message: the console makes its sender's button in
+    the message box blink until the operator clicks it."""
+    return {
+        "id": _next_id(),
+        "sender": sender,
+        "mission_min": round(world.mission_time_min, 2),
+        "kind": "incoming",
+        "important": True,
+        "text": text,
+    }
+
+
 def operator_message(text: str, to: str, world) -> dict:
     """Record the operator's outgoing message (shown in the thread)."""
     return {

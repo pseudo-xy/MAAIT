@@ -821,6 +821,84 @@ def _usv_seen_boat(usv, world):
     return {"boat_id": best.id, "video": _clip_for(usv, best)}
 
 
+# --------------------------------------------------------------------------- #
+# Important incoming messages (the console blinks the sender's button):
+#   * an AI USV reports each label it gives:      "Identified B2 as enemy."
+#   * BGC, every 30 s while a boat carries a wrong label (first one 30 s after
+#     the wrong ID):                               "B4 is wrongly identified. ..."
+#   * a USV's fuel reaching 30%, 25% and 20%
+#   * a USV at the edge of comms range: on arrival, then every 15 s until it is
+#     back in range or out of range
+BGC_WRONG_ID_EVERY_MIN = 0.5      # 30 s
+COMMS_EDGE_EVERY_MIN = 0.25       # 15 s
+FUEL_ALERT_LEVELS = (30, 25, 20)
+
+
+def _can_talk(u) -> bool:
+    return (not u.left_grid and not u.out_of_fuel
+            and u.comms_state.value != "out_of_range")
+
+
+def _alerts(w, st: dict, queue: list) -> None:
+    now = w.mission_time_min
+    usvs = {u.id: u for u in w.usvs}
+
+    # 1) a USV reports the label it just gave (agent USVs; the operator's own
+    #    labels are not echoed back)
+    seen = st.setdefault("id_attempts", {})
+    for b in w.boats:
+        n = b.id_attempts
+        if n > seen.get(b.id, 0):
+            u = usvs.get(b.identified_by or "")
+            if (b.identified and u is not None and b.identified_by_mode != "manual"
+                    and _can_talk(u)):
+                label = getattr(b.perceived_class, "value", b.perceived_class)
+                queue.append(_messages.alert(u.id, f"Identified {b.id} as {label}.", w))
+        seen[b.id] = n
+
+    # 2) BGC: wrong labels, every 30 s until corrected
+    wrong = st.setdefault("wrong_since", {})   # boat id -> (attempt no., next alert time)
+    for b in w.boats:
+        bad = (b.identified and not b.left_grid and not b.eliminated
+               and not b.is_correctly_identified())
+        if not bad:
+            wrong.pop(b.id, None)
+            continue
+        rec = wrong.get(b.id)
+        if rec is None or rec[0] != b.id_attempts:          # new (or another) wrong label
+            wrong[b.id] = rec = (b.id_attempts, now + BGC_WRONG_ID_EVERY_MIN)
+        if now + 1e-9 >= rec[1]:
+            label = getattr(b.perceived_class, "value", b.perceived_class)
+            queue.append(_messages.alert(
+                "BGC", f"{b.id} is wrongly identified as {label}. Correct its ID.", w))
+            wrong[b.id] = (rec[0], rec[1] + BGC_WRONG_ID_EVERY_MIN)
+
+    # 3) fuel nearing the 20% return-to-base limit
+    fuel_done = st.setdefault("fuel_alerted", {})
+    for u in w.usvs:
+        if u.left_grid or u.out_of_fuel or u.rtb:
+            continue
+        for lvl in FUEL_ALERT_LEVELS:
+            if u.fuel_pct <= lvl and lvl not in fuel_done.setdefault(u.id, set()):
+                fuel_done[u.id].add(lvl)
+                if u.comms_state.value == "out_of_range":
+                    continue
+                text = (f"Fuel below 20%. Can no longer return to base."
+                        if lvl == 20 else
+                        f"Fuel {lvl}%. Send me to base before it drops below 20%.")
+                queue.append(_messages.alert(u.id, text, w))
+
+    # 4) comms at the edge of range: now, then every 15 s while it lasts
+    edge = st.setdefault("edge_next", {})
+    for u in w.usvs:
+        if u.left_grid or u.out_of_fuel or u.comms_state.value != "near_edge":
+            edge.pop(u.id, None)
+            continue
+        if u.id not in edge or now + 1e-9 >= edge[u.id]:
+            queue.append(_messages.alert(u.id, "Comms at the edge of range. Signal weak.", w))
+            edge[u.id] = now + COMMS_EDGE_EVERY_MIN
+
+
 def _clip_for(usv, boat):
     """The camera clip for `boat` as seen from `usv`, chosen by where the boat is
     relative to the USV's heading and how it is moving (see _usv_seen_boat)."""
@@ -1082,6 +1160,8 @@ async def ws(sock: WebSocket) -> None:
             if u.id in dry and u.id not in msg_state.setdefault("was_dry", set()):
                 msg_queue.append(_messages.make_incoming(u, w))
         msg_state["was_dry"] = dry
+
+        _alerts(w, msg_state, msg_queue)
 
         live = [u for u in w.usvs
                 if not u.left_grid and not u.out_of_fuel

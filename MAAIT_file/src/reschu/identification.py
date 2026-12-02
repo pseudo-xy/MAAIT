@@ -169,6 +169,7 @@ def auto_identify(world: World, rng: random.Random | None = None,
             boat.identify(as_class=label)
             boat.id_error = kind
             boat.identified_by_mode = usv.mode.value
+            boat.identified_by = usv.id
             attempted.append(boat.id)
     return attempted
 
@@ -211,6 +212,7 @@ def apply_declarations(world: World, agent_rng: random.Random | None = None) -> 
         boat.identify(as_class=label)
         boat.id_error = kind
         boat.identified_by_mode = "mdp"
+        boat.identified_by = usv.id
         if boat.id not in usv.attempted_boat_ids:
             usv.attempted_boat_ids.append(boat.id)
         declared.append(boat.id)
@@ -240,6 +242,7 @@ def manual_identify(
         return False  # "Unknown" = operator declines to classify -> no-op
     boat.identify(as_class=as_class)
     boat.identified_by_mode = "manual"
+    boat.identified_by = usv.id
     # the operator now handles it manually: follow a friendly out / circle an enemy
     from .manual_engagement import claim
     claim(world, usv, boat, world.mission_time_min)

@@ -248,6 +248,7 @@ class Boat(BaseModel):
     circle_done: bool = False
 
     identified_by_mode: str | None = None   # mode of the USV that labelled it (None = operator / known)
+    identified_by: str | None = None        # id of the USV that gave the current label
     # agent identification error: None, "forced" (made wrong to reach the set
     # number), "own" (agent's own mistake, counted toward it) or "extra"
     # (agent's own mistake after the set number was reached)

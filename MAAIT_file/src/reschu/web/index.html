@@ -388,6 +388,14 @@
     .lowerleft .legendcard .legendlist { row-gap:2px; }
     .lowerleft .healthcard { padding-top:8px; padding-bottom:6px; }
   }
+
+  /* ---- message box: blinking sender buttons + filtered incoming feed ---- */
+  @keyframes chipblink { 0%,100% { background:#fff3d6; border-color:#e08a00; color:#7a4a00; }
+                         50%     { background:#e08a00; border-color:#b86e00; color:#ffffff; } }
+  .recipients .chip.blink { animation:chipblink 1s ease-in-out infinite; font-weight:700; }
+  .incominglist .imsg.important { border-left:4px solid #e08a00; background:#fff8ec; }
+  .incominglist .ifilter { font-size:11px; color:var(--muted); padding:2px 2px 4px; }
+  .incominglist .ifilter b { color:#1f5fd1; }
 </style>
 </head>
 <body class="prestart">
@@ -1689,6 +1697,9 @@ function msgRecipients(){
   return [...ids, "ALL USV", "Agent", "BGC"];
 }
 let msgRecipient = "ALL USV";
+// senders with an important message the operator has not looked at yet:
+// their button blinks until it is clicked
+const blinkSenders = new Set();
 const seenMsgIds = new Set();
 const threadMsgs = [];
 const incomingMsgs = [];
@@ -1701,18 +1712,25 @@ function usvOutOfRange(id){
 }
 function renderRecipients(){
   const host=document.getElementById("recipients"); if(!host) return;
-  host.innerHTML = msgRecipients().map(r=>{
+  const html = msgRecipients().map(r=>{
     const oor = (r.startsWith('USV-')) && usvOutOfRange(r);
     const sel = (r===msgRecipient && !oor) ? " sel" : "";
     const ag = (r==="Agent") ? " agent" : "";
     const dis = oor ? " disabled" : "";
-    return `<span class="chip${ag}${sel}${dis}" data-r="${r}"${oor?' title="Comms lost — out of range"':''}>${r}</span>`;
+    const blink = blinkSenders.has(r) ? " blink" : "";
+    return `<span class="chip${ag}${sel}${dis}${blink}" data-r="${r}"${oor?' title="Comms lost — out of range"':''}>${r}</span>`;
   }).join("");
+  // only rebuild when something changed, so a blinking button keeps its rhythm
+  if (host.dataset.html !== html){ host.innerHTML = html; host.dataset.html = html; }
 }
 document.getElementById("recipients").addEventListener("click",(e)=>{
   const chip=e.target.closest(".chip"); if(!chip) return;
-  if(chip.classList.contains("disabled")) return;   // can't select an out-of-range USV
-  msgRecipient=chip.dataset.r; renderRecipients(); document.getElementById("msgtext").focus();
+  blinkSenders.delete(chip.dataset.r);               // looked at: stop blinking
+  if(chip.classList.contains("disabled")){           // can't message an out-of-range USV,
+    msgRecipient=chip.dataset.r;                     // but can still read what it sent
+    renderRecipients(); renderIncoming(); return;
+  }
+  msgRecipient=chip.dataset.r; renderRecipients(); renderIncoming(); document.getElementById("msgtext").focus();
 });
 function renderThread(){
   const host=document.getElementById("msgthread"); if(!host) return;
@@ -1724,12 +1742,19 @@ function renderThread(){
 }
 function renderIncoming(){
   const host=document.getElementById("incominglist"); if(!host) return;
-  host.innerHTML = incomingMsgs.slice().reverse().map(m=>{ return `<div class="imsg"><div class="ihead"><span class="iname">${m.sender}</span><span class="itime">${fmtTime(m.mission_min)}</span></div><div class="itext">${escapeHtml(m.text)}</div></div>`; }).join("");
+  // clicking a USV / Agent / BGC button shows only that sender's messages;
+  // ALL USV shows everything
+  const only = (msgRecipient && msgRecipient !== "ALL USV") ? msgRecipient : null;
+  const list = incomingMsgs.filter(m => !only || m.sender === only);
+  const note = only ? `<div class="ifilter">Showing messages from <b>${only}</b> only — click ALL USV to see all.</div>` : "";
+  host.innerHTML = note + list.slice().reverse().map(m=>{ return `<div class="imsg${m.important?' important':''}"><div class="ihead"><span class="iname">${m.sender}</span><span class="itime">${fmtTime(m.mission_min)}</span></div><div class="itext">${escapeHtml(m.text)}</div></div>`; }).join("")
+    + (only && !list.length ? `<div class="ifilter">No messages from ${only} yet.</div>` : "");
 }
 function ingestMessages(msgs){
   for(const m of msgs){ if(seenMsgIds.has(m.id)) continue; seenMsgIds.add(m.id);
     if(m.kind==="incoming"){
-      incomingMsgs.push(m); if(incomingMsgs.length>50) incomingMsgs.shift();
+      incomingMsgs.push(m); if(incomingMsgs.length>200) incomingMsgs.shift();
+      if(m.important && m.sender) blinkSenders.add(m.sender);
     } else {
       // thread message: the operator's own send stays in the thread only;
       // replies (from a USV / Agent / BGC) ALSO flow into the incoming feed.
@@ -1739,7 +1764,7 @@ function ingestMessages(msgs){
       }
     }
   }
-  renderThread(); renderIncoming();
+  renderThread(); renderIncoming(); renderRecipients();
 }
 function sendMessage(){ const inp=document.getElementById("msgtext"); const text=inp.value.trim(); if(!text) return; if(sock.readyState===1){ sock.send(JSON.stringify({action:"send_message",to:msgRecipient,text})); } inp.value=""; }
 document.getElementById("msgsend").addEventListener("click", sendMessage);
