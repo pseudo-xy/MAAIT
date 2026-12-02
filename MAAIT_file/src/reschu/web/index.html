@@ -361,7 +361,7 @@
   .camvidrow .camcard, .camvidrow .vidcard { align-items:center; }
   .camvidrow .camcard > .panelhead, .camvidrow .vidcard > .panelhead { align-self:stretch; }
   .camvidrow .camgrid, .camvidrow .videopanel { flex:0 0 auto; }
-  .legendcard .legendlist { display:flex; flex-direction:column; gap:12px; padding:6px 4px; }
+  .legendcard .legendlist { display:grid; grid-template-columns:repeat(2, max-content); column-gap:28px; row-gap:12px; padding:6px 4px; }
   .legendcard .lgitem { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--text, #1f2937); }
   .legendcard canvas { width:28px; height:28px; flex:0 0 28px; border:0 !important; background:none !important; box-shadow:none !important; }
 </style>
@@ -469,8 +469,8 @@
       <div class="panelhead">Legend</div>
       <div class="legendlist">
         <div class="lgitem"><canvas data-icon="enemy"></canvas>enemy</div>
-        <div class="lgitem"><canvas data-icon="friendly"></canvas>friendly</div>
         <div class="lgitem"><canvas data-icon="civilian"></canvas>civilian</div>
+        <div class="lgitem"><canvas data-icon="friendly"></canvas>friendly</div>
         <div class="lgitem"><canvas data-icon="unknown"></canvas>unknown</div>
       </div>
     </div>
