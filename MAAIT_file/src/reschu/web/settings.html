@@ -112,6 +112,35 @@
   .addbtn{background:#f7f9fb}
   #toast{background:#e6f6ee;color:#11603a}
   /* ---- END WHITE THEME ---- */
+
+  /* ---- map picker + map editor ---- */
+  .maprow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .maprow select{width:100%}
+  .smallbtn{font-size:12px;border-radius:5px;padding:4px 9px;cursor:pointer;border:1px solid #b9c6d4;background:#fff;color:#1f3550}
+  .smallbtn:hover:not(:disabled){border-color:#1f5fd1;color:#1f5fd1}
+  .smallbtn:disabled{opacity:.45;cursor:not-allowed}
+  #mapEditor{position:fixed;inset:0;background:rgba(10,20,32,.55);display:none;z-index:50;align-items:center;justify-content:center}
+  #mapEditor .box{background:#fff;color:#17212e;border-radius:10px;width:min(1280px,96vw);max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  #mapEditor .mhead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #d9e0e8}
+  #mapEditor .mhead b{font-size:15px}
+  #mapEditor .mbody{display:grid;grid-template-columns:1fr 290px;gap:14px;padding:14px 16px;min-height:0;overflow:auto}
+  #mapEditor .canvaswrap{position:relative;background:#eef2f6;border:1px solid #d9e0e8;border-radius:6px;align-self:start}
+  #mapEditor canvas#meCanvas{display:block;width:100%;height:auto;cursor:crosshair}
+  #mapEditor .tools{display:flex;flex-direction:column;gap:12px;font-size:13px}
+  #mapEditor .tools .step{border:1px solid #d9e0e8;border-radius:6px;padding:10px}
+  #mapEditor .tools .step h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#3a5068}
+  #mapEditor .tools .hint{color:#5b6b7d;font-size:12px;line-height:1.45}
+  #mapEditor .seg{display:flex;gap:0}
+  #mapEditor .seg button{flex:1;border:1px solid #b9c6d4;background:#fff;padding:6px 4px;font-size:12px;cursor:pointer}
+  #mapEditor .seg button.on{background:#1f5fd1;color:#fff;border-color:#1f5fd1}
+  #mapEditor .swatches{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  #mapEditor .swatch{width:22px;height:22px;border-radius:4px;border:1px solid #889;cursor:pointer;position:relative}
+  #mapEditor .swatch:hover::after{content:"×";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;text-shadow:0 0 3px #000}
+  #mapEditor .mfoot{display:flex;gap:10px;justify-content:flex-end;align-items:center;padding:12px 16px;border-top:1px solid #d9e0e8}
+  #mapEditor .mfoot .stat{margin-right:auto;color:#5b6b7d;font-size:12.5px}
+  #mapEditor input[type=text]{background:#fff;color:#17212e;border:1px solid #b9c6d4}
+  #mapEditor .primary{background:#1f5fd1;color:#fff;border:1px solid #1f5fd1;border-radius:6px;padding:8px 16px;font-weight:700;cursor:pointer}
+  #mapEditor .ghost{background:#fff;color:#17212e;border:1px solid #b9c6d4;border-radius:6px;padding:8px 14px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -165,6 +194,16 @@
             <input type="hidden" id="gridW" value="120">
             <input type="hidden" id="gridH" value="75">
             <div class="note" id="mapRec" style="margin-top:4px">—</div>
+          </div>
+          <div class="field">
+            <label>Map (chart and land)</label>
+            <div class="maprow">
+              <select id="mapSelect"><option value="default">Built-in chart</option></select>
+              <button class="smallbtn" id="mapUpload" type="button">Upload new…</button>
+              <button class="smallbtn" id="mapEdit" type="button">Edit land</button>
+              <button class="smallbtn" id="mapDelete" type="button">Delete</button>
+            </div>
+            <div class="note" style="margin-top:3px">Boats and USVs keep off its land and a 2-cell coast strip.</div>
           </div>
         </div>
         <div style="margin-top:14px">
@@ -641,6 +680,7 @@ function collect(){
     return b;
   });
   return {
+    map: (document.getElementById('mapSelect')||{}).value || 'default',
     grid: {width: parseFloat(document.getElementById("gridW").value)||99,
            height: parseFloat(document.getElementById("gridH").value)||63},
     mission_minutes: Math.max(1, parseFloat(document.getElementById("missionMin").value)||20),
@@ -673,7 +713,8 @@ function drawRefGrid(){
   let s = `<svg viewBox="0 0 ${vbW} ${vbH}" width="100%" style="display:block" font-family="var(--mono,monospace)">`;
   s += `<rect x="${padL}" y="${padT}" width="${gw}" height="${gh}" fill="#ffffff" stroke="#8fa3ba"/>`;
   // the console's chart under the cells: blue = sea, white = land
-  s += `<image href="/static/map.jpg" x="${padL}" y="${padT}" width="${gw}" height="${gh}" preserveAspectRatio="xMidYMid slice"/>`;
+  const mid = (document.getElementById('mapSelect')||{}).value || 'default';
+  s += `<image href="/maps/${encodeURIComponent(mid)}/image" x="${padL}" y="${padT}" width="${gw}" height="${gh}" preserveAspectRatio="xMidYMid slice"/>`;
   // cell lines
   for (let c=0;c<=W;c++){ const x=xOf(c), M=(c%5===0);
     s+=`<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT+gh}" stroke="${M?'#8fa3ba':'#dfe5ec'}" stroke-width="${M?0.7:0.4}"/>`; }
@@ -758,6 +799,9 @@ async function load(){
 }
 function showCfg(c){
   cfg=c;
+  { const sel = document.getElementById('mapSelect'), want = c.map || 'default';
+    if (sel && [...sel.options].some(o => o.value === want)){ sel.value = want; if (typeof onMapChanged==='function') onMapChanged(); }
+    else pendingMapId = want; }
   const cg=document.getElementById('commsGrid'); if(cg) cg.innerHTML='';   // take comms from this scenario, not the old cards
   const gw = cfg.grid?cfg.grid.width:60, gh = cfg.grid?cfg.grid.height:45;
   document.getElementById('gridW').value=gw;
@@ -802,12 +846,265 @@ function checkLand(){
   box.style.display='block';
   return bad;
 }
-fetch('/landcells').then(r=>r.json()).then(d=>{ LAND = new Set(d.labels||[]); checkLand(); }).catch(()=>{});
+// land cells of the selected map are fetched by onMapChanged() (map picker script)
 document.addEventListener('input', e=>{ if (e.target.matches('.ustart,.bstart,.bexit')) checkLand(); });
 document.addEventListener('change', ()=>setTimeout(checkLand, 0));
 new MutationObserver(()=>checkLand()).observe(document.getElementById('boatRows'), {childList:true});
 new MutationObserver(()=>checkLand()).observe(document.getElementById('usvRows'), {childList:true});
 load();
+</script>
+<div id="mapEditor">
+  <div class="box">
+    <div class="mhead"><b id="meTitle">New map</b>
+      <label style="margin:0 0 0 12px">Name</label><input type="text" id="meName" style="width:260px" maxlength="60" placeholder="e.g. Harbour approach">
+      <span style="flex:1"></span>
+      <input type="file" id="meFile" accept="image/png,image/jpeg" style="display:none">
+      <button class="ghost" id="meChoose" type="button">Choose picture…</button>
+    </div>
+    <div class="mbody">
+      <div class="canvaswrap"><canvas id="meCanvas" width="1200" height="750"></canvas></div>
+      <div class="tools">
+        <div class="step"><h4>1 · Picture</h4>
+          <div class="hint">Any PNG or JPG. It is cropped from the centre to the grid's shape (1.6 : 1, e.g. 1600 × 1000) — a picture that already has that shape is used whole.</div></div>
+        <div class="step"><h4>2 · Find the land</h4>
+          <div class="seg"><button id="meModeSea" class="on" type="button">Click the sea</button><button id="meModeLand" type="button">Paint land</button><button id="meModeWater" type="button">Paint sea</button></div>
+          <div class="hint" style="margin-top:6px" id="meHint">Click a few spots of <b>sea</b> on the picture. Everything that doesn't look like those colours becomes land (orange). Click more sea spots if some sea is still orange.</div>
+          <div class="swatches" id="meSwatches"></div>
+          <label style="margin-top:8px">Colour match: <span id="meTolV">40</span></label>
+          <input type="range" id="meTol" min="5" max="120" value="40" style="width:100%">
+        </div>
+        <div class="step"><h4>3 · Touch up</h4>
+          <div class="hint">Use <b>Paint land</b> / <b>Paint sea</b> and drag over cells to fix mistakes.</div>
+          <label style="margin-top:6px">Brush size</label>
+          <div class="seg"><button data-b="1" class="on" type="button">1 cell</button><button data-b="3" type="button">3</button><button data-b="5" type="button">5</button></div>
+          <button class="ghost" id="meReset" type="button" style="margin-top:8px;width:100%">Undo all touch-ups</button>
+          <label style="margin-top:8px"><input type="checkbox" id="meStrip" checked style="width:auto"> Show the 2-cell coast strip</label>
+        </div>
+      </div>
+    </div>
+    <div class="mfoot"><span class="stat" id="meStat">—</span>
+      <button class="ghost" id="meCancel" type="button">Cancel</button>
+      <button class="primary" id="meSave" type="button">Save map</button></div>
+  </div>
+</div>
+<script>
+// =========================== maps: picker + editor ===========================
+const MAP_COLS = 120, MAP_ROWS = 75, MAP_AR = MAP_COLS / MAP_ROWS;
+let MAPS = [{id:'default', name:'Built-in chart', builtin:true}];
+var pendingMapId;   // may already be set by showCfg() before this script runs
+function currentMapId(){ return document.getElementById('mapSelect').value || 'default'; }
+async function loadMaps(selectId){
+  try { MAPS = (await (await fetch('/maps')).json()).maps || MAPS; } catch(e){}
+  const sel = document.getElementById('mapSelect');
+  const want = selectId || pendingMapId || sel.value || 'default';
+  sel.innerHTML = MAPS.map(m => `<option value="${m.id}">${m.name.replace(/</g,'&lt;')}${m.builtin?'':''}</option>`).join('');
+  sel.value = MAPS.some(m => m.id === want) ? want : 'default';
+  pendingMapId = null;
+  onMapChanged();
+}
+function onMapChanged(){
+  const id = currentMapId();
+  document.getElementById('mapEdit').disabled = (id === 'default');
+  document.getElementById('mapDelete').disabled = (id === 'default');
+  if (typeof drawRefGrid === 'function') drawRefGrid();
+  fetch('/landcells?map=' + encodeURIComponent(id)).then(r=>r.json())
+    .then(d => { LAND = new Set(d.labels||[]); checkLand(); }).catch(()=>{});
+}
+document.getElementById('mapSelect').addEventListener('change', onMapChanged);
+document.getElementById('mapDelete').onclick = async () => {
+  const id = currentMapId(); const m = MAPS.find(x=>x.id===id);
+  if (id === 'default' || !confirm(`Delete the map "${m ? m.name : id}"? Scenarios that use it will fall back to the built-in chart.`)) return;
+  const r = await fetch('/mapadmin/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  if (!r.ok){ alert('Could not delete: ' + ((await r.json()).error||r.status)); return; }
+  loadMaps('default');
+};
+
+// ---------- editor state ----------
+const ME = { img:null, imgURL:null, id:null, isNew:true, pixels:null, pw:0, ph:0,
+             samples:[], tol:40, auto:null, base:null, over:new Map(), mode:'sea', brush:1, drag:false };
+const meCv = document.getElementById('meCanvas'), meCtx = meCv.getContext('2d');
+function meOpen(id){
+  ME.id = id || null; ME.isNew = !id; ME.samples = []; ME.over = new Map(); ME.auto = null; ME.base = null;
+  ME.img = null; ME.pixels = null; ME.imgURL = null;
+  document.getElementById('meTitle').textContent = id ? 'Edit map land' : 'New map';
+  document.getElementById('meChoose').style.display = id ? 'none' : '';
+  document.getElementById('meName').value = id ? ((MAPS.find(m=>m.id===id)||{}).name||'') : '';
+  meSetMode('sea'); meSwatches();
+  document.getElementById('mapEditor').style.display = 'flex';
+  if (id){
+    meLoadImage('/maps/' + encodeURIComponent(id) + '/image', async () => {
+      const d = await (await fetch('/maps/' + encodeURIComponent(id) + '/land')).json();
+      ME.base = d.rows.map(r => [...r].map(ch => ch === '#'));
+      meRedraw();
+    });
+  } else { meRedraw(); document.getElementById('meFile').click(); }
+}
+function meClose(){ document.getElementById('mapEditor').style.display = 'none'; }
+document.getElementById('mapUpload').onclick = () => meOpen(null);
+document.getElementById('mapEdit').onclick = () => meOpen(currentMapId());
+document.getElementById('meCancel').onclick = meClose;
+document.getElementById('meChoose').onclick = () => document.getElementById('meFile').click();
+document.getElementById('meFile').onchange = (e) => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  if (!document.getElementById('meName').value) document.getElementById('meName').value = f.name.replace(/\.[^.]+$/,'').slice(0,60);
+  const rd = new FileReader();
+  rd.onload = () => meLoadImage(rd.result, () => { ME.base = null; ME.samples = []; ME.over = new Map(); meSwatches(); meRedraw(); });
+  rd.readAsDataURL(f); e.target.value = '';
+};
+// load a picture and crop it from the centre to the grid's 1.6 shape (1536 x 960)
+function meLoadImage(src, then){
+  const im = new Image();
+  im.onload = () => {
+    const ia = im.naturalWidth / im.naturalHeight;
+    let sw = im.naturalWidth, sh = im.naturalHeight, sx = 0, sy = 0;
+    if (ia > MAP_AR){ sw = sh * MAP_AR; sx = (im.naturalWidth - sw) / 2; }
+    else            { sh = sw / MAP_AR; sy = (im.naturalHeight - sh) / 2; }
+    const off = document.createElement('canvas'); off.width = 1536; off.height = 960;
+    const oc = off.getContext('2d'); oc.drawImage(im, sx, sy, sw, sh, 0, 0, 1536, 960);
+    ME.img = off; ME.imgURL = off.toDataURL('image/jpeg', 0.9);
+    // a small copy for colour matching (8 x 8 samples per cell)
+    const sm = document.createElement('canvas'); sm.width = MAP_COLS*8; sm.height = MAP_ROWS*8;
+    sm.getContext('2d').drawImage(off, 0, 0, sm.width, sm.height);
+    ME.pixels = sm.getContext('2d').getImageData(0, 0, sm.width, sm.height).data; ME.pw = sm.width; ME.ph = sm.height;
+    then && then();
+  };
+  im.onerror = () => alert('That picture could not be opened.');
+  im.src = src;
+}
+// land from colours: a pixel is sea if it is close to any clicked sea colour;
+// a cell is land when a quarter or more of it is not sea (as for the built-in chart)
+function meAutoLand(){
+  if (!ME.pixels || !ME.samples.length){ ME.auto = null; return; }
+  const t2 = ME.tol * ME.tol, px = ME.pixels, W = ME.pw;
+  const land = [];
+  for (let r = 0; r < MAP_ROWS; r++){
+    const row = [];
+    for (let c = 0; c < MAP_COLS; c++){
+      let notSea = 0;
+      for (let y = r*8; y < r*8+8; y++) for (let x = c*8; x < c*8+8; x++){
+        const i = (y*W + x)*4, R = px[i], G = px[i+1], B = px[i+2];
+        let sea = false;
+        for (const [sr,sg,sb] of ME.samples){ const d = (R-sr)*(R-sr)+(G-sg)*(G-sg)+(B-sb)*(B-sb); if (d <= t2){ sea = true; break; } }
+        if (!sea) notSea++;
+      }
+      row.push(notSea >= 16);            // >= 25% of the 64 samples
+    }
+    land.push(row);
+  }
+  ME.auto = land;
+}
+function meLand(){                        // auto (or loaded) land + touch-ups
+  const src = ME.auto || ME.base;
+  const out = [];
+  for (let r = 0; r < MAP_ROWS; r++){
+    const row = [];
+    for (let c = 0; c < MAP_COLS; c++){
+      const k = r*MAP_COLS + c;
+      row.push(ME.over.has(k) ? ME.over.get(k) : (src ? src[r][c] : false));
+    }
+    out.push(row);
+  }
+  return out;
+}
+function meGrow(land, n){
+  let cur = land.map(r => r.slice());
+  for (let s = 0; s < n; s++){
+    const nx = cur.map(r => r.slice());
+    for (let r = 0; r < MAP_ROWS; r++) for (let c = 0; c < MAP_COLS; c++){
+      if (cur[r][c]) continue;
+      for (let dr=-1; dr<=1 && !nx[r][c]; dr++) for (let dc=-1; dc<=1; dc++){
+        const rr=r+dr, cc=c+dc; if (rr>=0&&rr<MAP_ROWS&&cc>=0&&cc<MAP_COLS&&cur[rr][cc]){ nx[r][c]=true; break; }
+      }
+    }
+    cur = nx;
+  }
+  return cur;
+}
+function meRedraw(){
+  const W = meCv.width, H = meCv.height, cw = W/MAP_COLS, ch = H/MAP_ROWS;
+  meCtx.clearRect(0,0,W,H);
+  if (ME.img) meCtx.drawImage(ME.img, 0, 0, W, H);
+  else { meCtx.fillStyle = '#eef2f6'; meCtx.fillRect(0,0,W,H); meCtx.fillStyle='#5b6b7d'; meCtx.font='18px sans-serif'; meCtx.textAlign='center'; meCtx.fillText('Choose a picture to start', W/2, H/2); }
+  const land = meLand(); let nLand = 0;
+  const strip = document.getElementById('meStrip').checked && ME.img ? meGrow(land, 2) : null;
+  for (let r = 0; r < MAP_ROWS; r++) for (let c = 0; c < MAP_COLS; c++){
+    if (land[r][c]){ nLand++; meCtx.fillStyle = 'rgba(235,110,20,0.50)'; meCtx.fillRect(c*cw, r*ch, cw, ch); }
+    else if (strip && strip[r][c]){ meCtx.fillStyle = 'rgba(255,215,0,0.38)'; meCtx.fillRect(c*cw, r*ch, cw, ch); }
+  }
+  meCtx.strokeStyle = 'rgba(30,50,80,0.18)'; meCtx.lineWidth = 1;
+  for (let c = 0; c <= MAP_COLS; c += 1){ meCtx.beginPath(); meCtx.moveTo(c*cw+.5,0); meCtx.lineTo(c*cw+.5,H); meCtx.stroke(); }
+  for (let r = 0; r <= MAP_ROWS; r += 1){ meCtx.beginPath(); meCtx.moveTo(0,r*ch+.5); meCtx.lineTo(W,r*ch+.5); meCtx.stroke(); }
+  const haveLand = !!(ME.auto || ME.base) || ME.over.size;
+  document.getElementById('meStat').textContent = !ME.img ? 'No picture yet.'
+    : !haveLand ? 'Click the sea on the picture to find the land.'
+    : `Land: ${nLand} of ${MAP_COLS*MAP_ROWS} cells (orange). Yellow = coast strip that boats and USVs also keep out of.`;
+  document.getElementById('meSave').disabled = !ME.img || !haveLand;
+}
+function meSwatches(){
+  document.getElementById('meSwatches').innerHTML = ME.samples.map((s,i) =>
+    `<span class="swatch" data-i="${i}" title="Remove this sea colour" style="background:rgb(${s.join(',')})"></span>`).join('');
+}
+document.getElementById('meSwatches').onclick = (e) => {
+  const sw = e.target.closest('.swatch'); if (!sw) return;
+  ME.samples.splice(+sw.dataset.i, 1); meSwatches(); meAutoLand(); meRedraw();
+};
+function meSetMode(m){
+  ME.mode = m;
+  for (const [id,mm] of [['meModeSea','sea'],['meModeLand','land'],['meModeWater','water']])
+    document.getElementById(id).classList.toggle('on', m === mm);
+}
+document.getElementById('meModeSea').onclick = () => meSetMode('sea');
+document.getElementById('meModeLand').onclick = () => meSetMode('land');
+document.getElementById('meModeWater').onclick = () => meSetMode('water');
+document.querySelectorAll('#mapEditor .seg button[data-b]').forEach(b => b.onclick = () => {
+  ME.brush = +b.dataset.b; document.querySelectorAll('#mapEditor .seg button[data-b]').forEach(x => x.classList.toggle('on', x === b));
+});
+document.getElementById('meTol').oninput = (e) => { ME.tol = +e.target.value; document.getElementById('meTolV').textContent = ME.tol; meAutoLand(); meRedraw(); };
+document.getElementById('meStrip').onchange = meRedraw;
+document.getElementById('meReset').onclick = () => { ME.over = new Map(); meRedraw(); };
+function meCellAt(e){
+  const rc = meCv.getBoundingClientRect();
+  const x = (e.clientX - rc.left) / rc.width, y = (e.clientY - rc.top) / rc.height;
+  return [Math.min(MAP_ROWS-1, Math.max(0, Math.floor(y*MAP_ROWS))), Math.min(MAP_COLS-1, Math.max(0, Math.floor(x*MAP_COLS))), x, y];
+}
+function mePaint(e){
+  const [r, c] = meCellAt(e), h = Math.floor(ME.brush/2), v = (ME.mode === 'land');
+  for (let rr = r-h; rr <= r+h; rr++) for (let cc = c-h; cc <= c+h; cc++)
+    if (rr>=0 && rr<MAP_ROWS && cc>=0 && cc<MAP_COLS) ME.over.set(rr*MAP_COLS+cc, v);
+  meRedraw();
+}
+meCv.addEventListener('mousedown', (e) => {
+  if (!ME.img) return;
+  if (ME.mode === 'sea'){
+    const [, , x, y] = meCellAt(e);
+    const px = Math.floor(x*ME.pw), py = Math.floor(y*ME.ph);
+    // average a 5 x 5 patch so one odd pixel doesn't decide
+    let R=0,G=0,B=0,n=0;
+    for (let yy=py-2; yy<=py+2; yy++) for (let xx=px-2; xx<=px+2; xx++){
+      if (xx<0||yy<0||xx>=ME.pw||yy>=ME.ph) continue; const i=(yy*ME.pw+xx)*4; R+=ME.pixels[i]; G+=ME.pixels[i+1]; B+=ME.pixels[i+2]; n++; }
+    ME.samples.push([Math.round(R/n), Math.round(G/n), Math.round(B/n)]);
+    meSwatches(); meAutoLand(); meRedraw(); return;
+  }
+  ME.drag = true; mePaint(e);
+});
+meCv.addEventListener('mousemove', (e) => { if (ME.drag) mePaint(e); });
+window.addEventListener('mouseup', () => { ME.drag = false; });
+document.getElementById('meSave').onclick = async () => {
+  const land = meLand();
+  const rows = land.map(r => r.map(v => v ? '#' : '.').join(''));
+  if (!rows.some(r => r.includes('.'))){ alert('The map has no sea left.'); return; }
+  const body = { name: document.getElementById('meName').value.trim() || 'Uploaded map', land: rows };
+  if (ME.isNew) body.image = ME.imgURL; else body.id = ME.id;
+  const btn = document.getElementById('meSave'); btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const r = await fetch('/mapadmin/save', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    meClose(); await loadMaps(d.id);
+  } catch(err){ alert('Could not save the map: ' + err.message); }
+  finally { btn.textContent = 'Save map'; btn.disabled = false; }
+};
+loadMaps();
 </script>
 </body>
 </html>

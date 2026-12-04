@@ -140,7 +140,8 @@ class ExploreChooser:
 def step_toward(usv, target: Vec2, obs: Observation, dt_min: float) -> Vec2:
     if getattr(obs, "land", False):
         # by sea: steer around land, and never end the step on it
-        chart = land.MapView(obs.grid_width, obs.grid_height)
+        chart = land.MapView(obs.grid_width, obs.grid_height,
+                             map_id=getattr(obs, "map_id", land.DEFAULT_MAP))
         start = usv.position
         return land.keep_off_land(chart, start,
                                   _step_toward_raw(usv, land.route(chart, start, target),

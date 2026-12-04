@@ -34,6 +34,33 @@ from .types import Vec2
 
 _CELLS_PATH = Path(__file__).parent / "data" / "land_cells.txt"
 
+# Maps: "default" is the built-in chart (web/static/map.jpg + data/land_cells.txt).
+# Uploaded maps live in MAPS_DIR/<map id>/ as image.jpg + land_cells.txt + meta.json
+# (written by the settings page's map editor). A World says which map it uses
+# in World.map_id; everything below is cached per map.
+import os as _os
+import re as _re
+DEFAULT_MAP = "default"
+MAPS_DIR = Path(_os.environ.get("MAAIT_DATA_DIR", ".")) / "maps"
+_MAP_ID_RE = _re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+
+
+def valid_map_id(map_id) -> bool:
+    return isinstance(map_id, str) and bool(_MAP_ID_RE.match(map_id))
+
+
+def map_dir(map_id: str) -> Path | None:
+    """Folder of an uploaded map, or None for the default / an unknown id."""
+    if map_id == DEFAULT_MAP or not valid_map_id(map_id):
+        return None
+    d = MAPS_DIR / map_id
+    return d if (d / "land_cells.txt").exists() else None
+
+
+def _mid(world_or_id) -> str:
+    m = world_or_id if isinstance(world_or_id, str) else getattr(world_or_id, "map_id", None)
+    return m if (m and (m == DEFAULT_MAP or map_dir(m) is not None)) else DEFAULT_MAP
+
 # Boats and USVs are drawn bigger than one cell, so they keep this many cells
 # clear of the coast (BUFFER: never closer; ROUTE_BUFFER: paths are planned
 # this far off, where the sea allows).
@@ -54,41 +81,46 @@ def _grow(a: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
-@lru_cache(maxsize=1)
-def land_cells() -> np.ndarray:
-    """The land cells of the large (120 x 75) map, row 0 = top: True = land.
-    Read from data/land_cells.txt ('#' land, '.' sea), which can be hand-edited."""
-    rows = [ln.strip() for ln in _CELLS_PATH.read_text().splitlines() if ln.strip()]
+@lru_cache(maxsize=16)
+def land_cells(map_id: str = DEFAULT_MAP) -> np.ndarray:
+    """The land cells of a map on the large (120 x 75) grid, row 0 = top:
+    True = land. Read from its land_cells.txt ('#' land, '.' sea)."""
+    d = map_dir(map_id)
+    path = (d / "land_cells.txt") if d else _CELLS_PATH
+    rows = [ln.strip() for ln in path.read_text().splitlines() if ln.strip()]
     return np.array([[ch == "#" for ch in ln] for ln in rows], dtype=bool)
 
 
-@lru_cache(maxsize=1)
-def _mask() -> np.ndarray:
+@lru_cache(maxsize=16)
+def _mask(m: str = DEFAULT_MAP) -> np.ndarray:
     """Where nothing may be: land plus a BUFFER-cell strip of coast."""
-    return _grow(land_cells(), BUFFER)
+    return _grow(land_cells(m), BUFFER)
 
 
-@lru_cache(maxsize=1)
-def _navigable() -> np.ndarray:
+@lru_cache(maxsize=16)
+def _navigable(m: str = DEFAULT_MAP) -> np.ndarray:
     """Water used for route planning: kept ROUTE_BUFFER cells off the land."""
-    return ~_grow(land_cells(), ROUTE_BUFFER)
+    nav = ~_grow(land_cells(m), ROUTE_BUFFER)
+    if not nav.any():                 # very little sea: fall back to the plain sea
+        nav = ~_mask(m)
+    return nav
 
 
-@lru_cache(maxsize=2)
-def _nearest_cell(kind: str) -> tuple[np.ndarray, np.ndarray]:
+@lru_cache(maxsize=32)
+def _nearest_cell(kind: str, m: str = DEFAULT_MAP) -> tuple[np.ndarray, np.ndarray]:
     """For every cell, the row/col of the nearest water ('water') or navigable
     ('nav') cell."""
     from scipy.ndimage import distance_transform_edt
-    ok = ~_mask() if kind == "water" else _navigable()
+    ok = ~_mask(m) if kind == "water" else _navigable(m)
     _, (ri, ci) = distance_transform_edt(~ok, return_indices=True)
     return ri, ci
 
 
-@lru_cache(maxsize=1)
-def _graph():
+@lru_cache(maxsize=16)
+def _graph(m: str = DEFAULT_MAP):
     """8-connected graph over navigable cells (edge weight = step length)."""
     from scipy.sparse import coo_matrix
-    nav = _navigable()
+    nav = _navigable(m)
     H, W = nav.shape
     idx = np.arange(H * W).reshape(H, W)
     rows, cols, wts = [], [], []
@@ -107,33 +139,42 @@ def _graph():
                       shape=(n, n)).tocsr()
 
 
-_FIELDS: "OrderedDict[int, np.ndarray]" = OrderedDict()
+_FIELDS: "OrderedDict[tuple, np.ndarray]" = OrderedDict()
 
 
-def _distance_field(goal_idx: int) -> np.ndarray:
-    """Path distance from every cell to the goal cell (cached per goal)."""
-    f = _FIELDS.get(goal_idx)
+def _distance_field(goal_idx: int, m: str = DEFAULT_MAP) -> np.ndarray:
+    """Path distance from every cell to the goal cell (cached per map + goal)."""
+    key = (m, goal_idx)
+    f = _FIELDS.get(key)
     if f is None:
         from scipy.sparse.csgraph import dijkstra
-        f = dijkstra(_graph(), directed=False, indices=goal_idx)
-        _FIELDS[goal_idx] = f
+        f = dijkstra(_graph(m), directed=False, indices=goal_idx)
+        _FIELDS[key] = f
         if len(_FIELDS) > 256:
             _FIELDS.popitem(last=False)
     else:
-        _FIELDS.move_to_end(goal_idx)
+        _FIELDS.move_to_end(key)
     return f
+
+
+def forget(map_id: str | None = None) -> None:
+    """Drop cached land data (after a map's land cells were saved again)."""
+    for fn in (land_cells, _mask, _navigable, _nearest_cell, _graph, _edge_water_cells):
+        fn.cache_clear()
+    _FIELDS.clear()
+    _WAYPOINTS.clear()
 
 
 # ---------------------------------------------------------------- coordinates
 def _to_cell(world, p: Vec2) -> tuple[int, int]:
-    H, W = _mask().shape
+    H, W = _mask(_mid(world)).shape
     c = int(p.x / world.grid.width * W)
     r = int((world.grid.height - p.y) / world.grid.height * H)
     return min(H - 1, max(0, r)), min(W - 1, max(0, c))
 
 
 def _cell_centre(world, r: int, c: int) -> Vec2:
-    H, W = _mask().shape
+    H, W = _mask(_mid(world)).shape
     return Vec2(x=(c + 0.5) / W * world.grid.width,
                 y=world.grid.height - (r + 0.5) / H * world.grid.height)
 
@@ -146,9 +187,11 @@ class MapView:
         def __init__(self, w, h):
             self.width, self.height = w, h
 
-    def __init__(self, width: float, height: float, land: bool = True):
+    def __init__(self, width: float, height: float, land: bool = True,
+                 map_id: str = DEFAULT_MAP):
         self.grid = MapView._G(width, height)
         self.land = land
+        self.map_id = map_id
 
 
 def enabled(world) -> bool:
@@ -159,7 +202,7 @@ def is_land(world, p: Vec2) -> bool:
     if not enabled(world):
         return False
     r, c = _to_cell(world, p)
-    return bool(_mask()[r, c])
+    return bool(_mask(_mid(world))[r, c])
 
 
 def to_water(world, p: Vec2) -> Vec2:
@@ -167,19 +210,20 @@ def to_water(world, p: Vec2) -> Vec2:
     if not is_land(world, p):
         return p
     r, c = _to_cell(world, p)
-    ri, ci = _nearest_cell("nav")
+    ri, ci = _nearest_cell("nav", _mid(world))
     return _cell_centre(world, int(ri[r, c]), int(ci[r, c]))
 
 
 def _clear(world, a: Vec2, b: Vec2) -> bool:
     """True if the straight line a -> b crosses no land."""
-    H, W = _mask().shape
+    mask = _mask(_mid(world))
+    H, W = mask.shape
     ax, ay = a.x / world.grid.width * W, (world.grid.height - a.y) / world.grid.height * H
     bx, by = b.x / world.grid.width * W, (world.grid.height - b.y) / world.grid.height * H
     n = int(max(abs(bx - ax), abs(by - ay)) * 2) + 2
     xs = np.clip(np.linspace(ax, bx, n).astype(int), 0, W - 1)
     ys = np.clip(np.linspace(ay, by, n).astype(int), 0, H - 1)
-    return not _mask()[ys, xs].any()
+    return not mask[ys, xs].any()
 
 
 _WAYPOINTS: "OrderedDict[tuple, tuple[int, int] | None]" = OrderedDict()
@@ -194,13 +238,14 @@ def route(world, pos: Vec2, goal: Vec2) -> Vec2:
     goal = to_water(world, goal)
     if _clear(world, pos, goal):
         return goal
-    nav = _navigable()
+    m = _mid(world)
+    nav = _navigable(m)
     H, W = nav.shape
-    ri, ci = _nearest_cell("nav")
+    ri, ci = _nearest_cell("nav", m)
     gr, gc = _to_cell(world, goal)
     gr, gc = int(ri[gr, gc]), int(ci[gr, gc])
     sr, sc = _to_cell(world, pos)
-    key = (world.grid.width, sr, sc, gr, gc)
+    key = (m, world.grid.width, sr, sc, gr, gc)
     if key in _WAYPOINTS:
         _WAYPOINTS.move_to_end(key)
         wp = _WAYPOINTS[key]
@@ -209,7 +254,7 @@ def route(world, pos: Vec2, goal: Vec2) -> Vec2:
     # plan from the nearest open-water cell (we may be right by the coast) but
     # steer from where we really are: the furthest path cell in plain sight
     pr, pc = (sr, sc) if nav[sr, sc] else (int(ri[sr, sc]), int(ci[sr, sc]))
-    field = _distance_field(gr * W + gc)
+    field = _distance_field(gr * W + gc, m)
     if not np.isfinite(field[pr * W + pc]):
         wp = None                        # unreachable by sea: aim straight
     else:
@@ -253,25 +298,29 @@ def keep_off_land(world, old: Vec2, new: Vec2) -> Vec2:
 
 
 # ------------------------------------------------------------------ map edge
-@lru_cache(maxsize=1)
-def _edge_water_cells() -> list[tuple[int, int]]:
-    land = ~_navigable()          # exits and spawns in open sea, off the coast
-    H, W = land.shape
-    cells = set()
-    for c in range(W):
-        for r in (0, H - 1):
-            if not land[r, c]:
-                cells.add((r, c))
-    for r in range(H):
-        for c in (0, W - 1):
-            if not land[r, c]:
-                cells.add((r, c))
-    return sorted(cells)
+@lru_cache(maxsize=16)
+def _edge_water_cells(m: str = DEFAULT_MAP) -> list[tuple[int, int]]:
+    """Edge cells for exits and spawns: open sea off the coast if the map has
+    any on its edge, else any sea on the edge, else any edge cell at all."""
+    for land in (~_navigable(m), _mask(m), land_cells(m), None):
+        H, W = (land.shape if land is not None else _mask(m).shape)
+        cells = set()
+        for c in range(W):
+            for r in (0, H - 1):
+                if land is None or not land[r, c]:
+                    cells.add((r, c))
+        for r in range(H):
+            for c in (0, W - 1):
+                if land is None or not land[r, c]:
+                    cells.add((r, c))
+        if cells:
+            return sorted(cells)
+    return [(0, 0)]
 
 
 def _edge_point(world, r: int, c: int) -> Vec2:
     """The point on the map boundary for an edge cell."""
-    H, W = _mask().shape
+    H, W = _mask(_mid(world)).shape
     p = _cell_centre(world, r, c)
     if c == 0:
         return Vec2(x=0.0, y=p.y)
@@ -284,7 +333,7 @@ def _edge_point(world, r: int, c: int) -> Vec2:
 
 def water_edge_point(world, near: Vec2) -> Vec2:
     """The point on the map edge, at sea, closest to `near`."""
-    cells = _edge_water_cells()
+    cells = _edge_water_cells(_mid(world))
     pts = [_edge_point(world, r, c) for r, c in cells]
     return min(pts, key=lambda q: q.distance_to(near))
 
@@ -292,7 +341,7 @@ def water_edge_point(world, near: Vec2) -> Vec2:
 def random_water_edge_point(world, rng, far_from: Vec2 | None = None) -> Vec2:
     """A random sea point on the map edge; with `far_from`, one at least half the
     map away from it (for a friendly's exit)."""
-    pts = [_edge_point(world, r, c) for r, c in _edge_water_cells()]
+    pts = [_edge_point(world, r, c) for r, c in _edge_water_cells(_mid(world))]
     if far_from is not None:
         span = 0.5 * (world.grid.width + world.grid.height) / 2
         far = [q for q in pts if q.distance_to(far_from) >= span]
@@ -300,12 +349,12 @@ def random_water_edge_point(world, rng, far_from: Vec2 | None = None) -> Vec2:
     return rng.choice(pts)
 
 
-def land_labels(cols: int = 40, rows: int = 25) -> list[str]:
+def land_labels(cols: int = 40, rows: int = 25, map_id: str = DEFAULT_MAP) -> list[str]:
     """Map labels (A1 = top-left, 40 x 25 reference grid) where at least half of
     the label's block is land — the settings page warns about starts/exits
     there. (Any start or exit on land or in the coast strip is moved to the
     nearest open sea; near the coast that is only a cell or two.)"""
-    blocked = land_cells().astype(float)
+    blocked = land_cells(_mid(map_id)).astype(float)
     H, W = blocked.shape
     out = []
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXY"

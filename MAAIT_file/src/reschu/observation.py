@@ -85,6 +85,7 @@ class Observation:
     boats: list[BoatView]
     team: list[TeamView] = field(default_factory=list)   # other active USVs
     land: bool = False   # the chart's sea/land is in play (public map, not truth)
+    map_id: str = "default"   # which chart
 
     def boat(self, boat_id: str) -> BoatView | None:
         return next((b for b in self.boats if b.id == boat_id), None)
@@ -146,6 +147,7 @@ def observe(usv: USV, world: World, now_min: float) -> Observation:
         grid_width=world.grid.width,
         grid_height=world.grid.height,
         land=bool(getattr(world, "land", False)),
+        map_id=getattr(world, "map_id", "default"),
         me=me,
         boats=boats,
         team=team,

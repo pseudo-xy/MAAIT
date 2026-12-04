@@ -495,6 +495,8 @@ class World(BaseModel):
     # Sea/land from the console's chart (land.py). When on, boats and USVs
     # route around land and never end a step on it.
     land: bool = False
+    # which map (chart + land cells) this world uses: "default" or an uploaded map id
+    map_id: str = "default"
 
     def usv(self, usv_id: str) -> USV | None:
         return next((u for u in self.usvs if u.id == usv_id), None)

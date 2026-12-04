@@ -662,6 +662,15 @@ Hooks: USV `move_towards` / `move_towards_avoiding` / `rtb_step`, the MDP agent'
 exits in `world_from_config`, and an end-of-tick safety net in the engine. A
 manual USV on a fixed patrol heading stops at the coast like it would at an edge.
 
+## Uploaded maps (each scenario picks a map)
+
+- **Where they live:** `MAAIT_DATA_DIR/maps/<id>/` holds `image.jpg` (or `.png`), `land_cells.txt` (75 lines of 120 `#`/`.`, row 0 = top, same format as the built-in `data/land_cells.txt`) and `meta.json` (name, dates, land-cell count). The built-in chart is the map id `default` and is not stored there.
+- **Scenario field:** the config has `"map": "<id>"`. `world_from_config` sets `world.map_id`; an unknown or deleted id falls back to `default`. Every land function in `land.py` reads the map from `world.map_id` (or `obs.map_id` for the MDP agent), with caches kept per map. `land.forget()` clears them after a map is saved or deleted.
+- **Endpoints:** `GET /maps` (list), `GET /maps/<id>/image`, `GET /maps/<id>/land`, `GET /landcells?map=<id>` (A1 labels for the Settings warnings). Admin only: `POST /mapadmin/save` and `POST /mapadmin/delete`.
+- **Editor (settings.html, "Upload new…" / "Edit land"):** the picture is cropped from the centre to 1.6 : 1. The admin clicks the sea to pick sea colours. A pixel is sea when it is within the "Colour match" distance of a picked colour, and a cell is land when 25 % or more of it is not sea. Paint land / Paint sea brushes override single cells. Only the cells are saved; the coast strip is added by `land.py` at run time.
+- **Console:** the state message carries `map_id`, and `index.html` loads `/maps/<id>/image` as the background.
+- **Hosting:** on Render, set `MAAIT_DATA_DIR` to a persistent disk, or uploaded maps disappear when the service restarts or redeploys.
+
 ## Quick "I want to change X" index
 
 | I want to change... | File | What to edit |

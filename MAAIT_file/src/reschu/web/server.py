@@ -382,7 +382,7 @@ ADMIN_COOKIE = "maait_admin"
 ADMIN_TTL_S = 30 * 60                 # an unlocked session lapses after 30 min idle
 _ADMIN_TOKENS: dict[str, float] = {}  # token -> expiry (epoch seconds)
 # pages / APIs that only the administrator may open (prefix match)
-ADMIN_PATHS = ("/settings", "/config", "/gridref", "/results", "/recordings", "/replay")
+ADMIN_PATHS = ("/settings", "/config", "/gridref", "/results", "/recordings", "/replay", "/mapadmin")
 
 if ADMIN_PASSCODE == "maait-admin":
     print("[MAAIT] WARNING — using the default admin passcode. Set MAAIT_ADMIN_PASSCODE "
@@ -513,11 +513,136 @@ async def map_image():
 
 
 @app.get("/landcells")
-async def land_cells() -> dict:
+async def land_cells(map: str = "default") -> dict:
     """Map labels (A1 style, 40 x 25 reference grid) that are mostly land on the
-    console's chart — the settings page warns about starts/exits there."""
+    chosen map — the settings page warns about starts/exits there."""
     from ..land import land_labels
-    return {"labels": land_labels()}
+    return {"labels": land_labels(map_id=map)}
+
+
+# --------------------------------------------------------------------------- #
+# Maps. "default" is the built-in chart; others are uploaded from Settings (the
+# map editor crops the picture to the grid's 1.6 shape, finds the land from the
+# sea colour, lets the admin touch it up, and saves picture + land cells here).
+# Reading a map is open (the console needs it); saving / deleting is admin-only.
+def _map_meta(d: Path) -> dict:
+    try:
+        meta = _json.loads((d / "meta.json").read_text())
+    except Exception:
+        meta = {}
+    return {"id": d.name, "name": meta.get("name") or d.name,
+            "created": meta.get("created", ""), "land_cells": meta.get("land_cells")}
+
+
+@app.get("/maps")
+async def list_maps() -> dict:
+    from .. import land as _land
+    out = [{"id": _land.DEFAULT_MAP, "name": "Built-in chart", "created": "", "builtin": True}]
+    if _land.MAPS_DIR.exists():
+        for d in sorted(_land.MAPS_DIR.iterdir()):
+            if d.is_dir() and _land.map_dir(d.name) is not None:
+                out.append(_map_meta(d))
+    return {"maps": out}
+
+
+def _map_image_path(map_id: str) -> Path | None:
+    from .. import land as _land
+    if map_id == _land.DEFAULT_MAP:
+        return Path(__file__).parent / "static" / "map.jpg"
+    d = _land.map_dir(map_id)
+    if d is None:
+        return None
+    for name in ("image.jpg", "image.png"):
+        if (d / name).exists():
+            return d / name
+    return None
+
+
+@app.get("/maps/{map_id}/image")
+async def map_image_by_id(map_id: str):
+    from fastapi.responses import Response, FileResponse
+    path = _map_image_path(map_id)
+    if path is None:
+        path = _map_image_path("default")
+    return FileResponse(path, media_type="image/png" if path.suffix == ".png" else "image/jpeg",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/maps/{map_id}/land")
+async def map_land(map_id: str) -> dict:
+    from .. import land as _land
+    cells = _land.land_cells(_land._mid(map_id))
+    return {"id": _land._mid(map_id),
+            "rows": ["".join("#" if v else "." for v in row) for row in cells]}
+
+
+@app.post("/mapadmin/save")
+async def save_map(body: dict) -> JSONResponse:
+    """Save an uploaded map: {name, image (data URL, new maps), land: 75 rows of
+    120 '#'/'.', id (to update an existing uploaded map)}."""
+    import base64, re, secrets
+    from datetime import datetime
+    from .. import land as _land
+    rows = body.get("land")
+    if (not isinstance(rows, list) or len(rows) != 75
+            or any(not isinstance(r, str) or len(r) != 120 or set(r) - {"#", "."} for r in rows)):
+        return JSONResponse({"error": "land must be 75 rows of 120 '#'/'.'"}, status_code=400)
+    if not any("." in r for r in rows):
+        return JSONResponse({"error": "the map has no sea"}, status_code=400)
+    name = str(body.get("name") or "Uploaded map").strip()[:60] or "Uploaded map"
+    map_id = body.get("id")
+    if map_id:
+        if map_id == _land.DEFAULT_MAP or _land.map_dir(map_id) is None:
+            return JSONResponse({"error": "unknown map (the built-in chart can't be changed)"},
+                                status_code=400)
+        d = _land.MAPS_DIR / map_id
+    else:
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "map"
+        map_id = f"{slug}-{secrets.token_hex(3)}"
+        d = _land.MAPS_DIR / map_id
+    img = body.get("image")
+    if img:
+        m = re.match(r"^data:image/(jpeg|png);base64,(.+)$", str(img), re.S)
+        if not m:
+            return JSONResponse({"error": "image must be a JPEG or PNG data URL"}, status_code=400)
+        data = base64.b64decode(m.group(2))
+        if len(data) > 8 * 1024 * 1024:
+            return JSONResponse({"error": "image too large (8 MB max)"}, status_code=400)
+        ext = "jpg" if m.group(1) == "jpeg" else "png"
+        magic_ok = data[:3] == b"\xff\xd8\xff" if ext == "jpg" else data[:8] == b"\x89PNG\r\n\x1a\n"
+        if not magic_ok:
+            return JSONResponse({"error": "not a valid image"}, status_code=400)
+    elif not body.get("id"):
+        return JSONResponse({"error": "a new map needs an image"}, status_code=400)
+    d.mkdir(parents=True, exist_ok=True)
+    if img:
+        for old in ("image.jpg", "image.png"):
+            (d / old).unlink(missing_ok=True)
+        (d / f"image.{ext}").write_bytes(data)
+    (d / "land_cells.txt").write_text("\n".join(rows) + "\n")
+    meta = _map_meta(d) if (d / "meta.json").exists() else {}
+    (d / "meta.json").write_text(_json.dumps({
+        "name": name,
+        "created": meta.get("created") or datetime.now().isoformat(timespec="seconds"),
+        "updated": datetime.now().isoformat(timespec="seconds"),
+        "land_cells": sum(r.count("#") for r in rows),
+    }, indent=1))
+    _land.forget(map_id)
+    return JSONResponse({"ok": True, "id": map_id, "name": name})
+
+
+@app.post("/mapadmin/delete")
+async def delete_map(body: dict) -> JSONResponse:
+    import shutil
+    from .. import land as _land
+    map_id = body.get("id")
+    d = _land.map_dir(map_id) if map_id else None
+    if d is None:
+        return JSONResponse({"error": "unknown map (the built-in chart can't be deleted)"},
+                            status_code=400)
+    shutil.rmtree(d)
+    _land.forget(map_id)
+    return JSONResponse({"ok": True})
 
 
 @app.get("/gridref")
@@ -1045,6 +1170,7 @@ def _state_payload(world) -> dict:
         "now_min": round(world.mission_time_min, 2),
         "mission_length_min": round(MISSION_LENGTH_MIN, 2),
         "grid": {"width": world.grid.width, "height": world.grid.height},
+        "map_id": getattr(world, "map_id", "default"),
         "identify_range": identify_range(world.grid),
         "danger_zone": danger_zone_radius(world.grid),
         "usvs": [_usv_payload(u, world) for u in world.usvs],

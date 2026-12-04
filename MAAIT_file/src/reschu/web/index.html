@@ -578,6 +578,7 @@ sock.onmessage = (e) => {
   // VIDEO RECORDING: trigger armed auto-start on the first sim frame
   if (!window.__simStarted && state.now_min > 0){ window.__simStarted = true; if (window.__onSimStart) window.__onSimStart(); }
   document.getElementById('pausedbadge').style.display = state.paused ? 'inline-block' : 'none';
+  useMap(state.map_id);
   if (state.messages && state.messages.length){ ingestMessages(state.messages); }
   if (typeof renderRecipients === 'function') renderRecipients();
   draw(); updatePanels();
@@ -820,7 +821,15 @@ function drawHeadingArrow(cx, cy, hx, hy, r, color){
 
 const MAP_IMG = new Image();
 MAP_IMG.onload = () => { try { draw(); } catch(e){} };
-MAP_IMG.src = '/static/map.jpg';
+let MAP_ID = null;
+// the mission's map (the built-in chart or an uploaded one) comes with each state
+function useMap(id){
+  id = id || 'default';
+  if (id === MAP_ID) return;
+  MAP_ID = id;
+  MAP_IMG.src = '/maps/' + encodeURIComponent(id) + '/image';
+}
+useMap('default');
 
 // Contacts fills the whole right column and shows every contact: when the list
 // grows past the space, the rows get tighter (less padding, then smaller text)
