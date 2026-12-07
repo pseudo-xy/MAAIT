@@ -1387,7 +1387,7 @@ async def ws(sock: WebSocket) -> None:
                 # ------------------------------------------------------------ #
                 elif action == "send_message":
                     text = (msg.get("text") or "").strip()
-                    to = msg.get("to") or "ALL USV"
+                    to = msg.get("to") or "ALL"
                     rt = msg.get("reply_to") if isinstance(msg.get("reply_to"), dict) else None
                     if text:
                         async with lock:

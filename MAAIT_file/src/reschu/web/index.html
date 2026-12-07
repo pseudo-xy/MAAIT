@@ -1768,9 +1768,9 @@ fit();
 // one chip per USV in the mission (4, 8, ...), then the group recipients
 function msgRecipients(){
   const ids = (state && state.usvs && state.usvs.length) ? state.usvs.map(u=>u.id) : ["USV-1","USV-2","USV-3","USV-4"];
-  return [...ids, "ALL USV", "Agent", "BGC"];
+  return [...ids, "ALL", "Agent", "BGC"];
 }
-let msgRecipient = "ALL USV";
+let msgRecipient = "ALL";
 // senders with an important message the operator has not looked at yet:
 // their button blinks until it is clicked
 const blinkSenders = new Set();
@@ -1836,10 +1836,10 @@ function renderThread(){
 function renderIncoming(){
   const host=document.getElementById("incominglist"); if(!host) return;
   // clicking a USV / Agent / BGC button shows only that sender's messages;
-  // ALL USV shows everything
-  const only = (msgRecipient && msgRecipient !== "ALL USV") ? msgRecipient : null;
+  // ALL shows everything
+  const only = (msgRecipient && msgRecipient !== "ALL") ? msgRecipient : null;
   const list = incomingMsgs.filter(m => !only || m.sender === only);
-  const note = only ? `<div class="ifilter">Showing messages from <b>${only}</b> only — click ALL USV to see all.</div>` : "";
+  const note = only ? `<div class="ifilter">Showing messages from <b>${only}</b> only — click ALL to see all.</div>` : "";
   host.innerHTML = note + list.slice().reverse().map(m=>{ const rp = (replyTo && replyTo.id === m.id) ? ' replying' : '';
     return `<div class="imsg${m.important?' important':''}${rp}" data-id="${m.id}"><div class="ihead"><span class="iname">${m.sender}</span><span class="itime">${fmtTime(m.mission_min)}</span><span class="ireply" title="Reply to ${m.sender}">↩ Reply</span></div><div class="itext">${escapeHtml(m.text)}</div></div>`; }).join("")
     + (only && !list.length ? `<div class="ifilter">No messages from ${only} yet.</div>` : "");

@@ -3,7 +3,7 @@
 Two streams:
   * INCOMING — auto-generated status reports from the USVs, flowing continuously
     (each USV periodically reports its real state: fuel, comms, what it's doing).
-  * OUTGOING replies — when the operator sends a message to a USV (or ALL USV),
+  * OUTGOING replies — when the operator sends a message to a USV (or ALL),
     the addressed USV(s) reply based on their current state.
 
 Messages are plain dicts so they serialise straight to JSON for the websocket:
@@ -201,14 +201,15 @@ def _reply_phrase(usv, world, prompt: str, rng: random.Random) -> str:
 
 
 def replies_to(text: str, to: str, world, rng: random.Random) -> list[dict]:
-    """Replies triggered by an operator message. `to` is a USV id, 'ALL USV',
+    """Replies triggered by an operator message. `to` is a USV id, 'ALL' (every USV that can be reached;
+    the old name 'ALL USV' also works),
     'Agent', or 'BGC'. Only USVs reply for now."""
     out: list[dict] = []
     def reachable(u):
         # a USV sent home (RTB) is off the net, as is one out of comms or fuel
         return (u is not None and not u.left_grid and not u.rtb and not u.out_of_fuel
                 and u.comms_state.value != "out_of_range")
-    if to == "ALL USV":
+    if to in ("ALL", "ALL USV"):
         targets = [u for u in world.usvs if reachable(u)]
     elif to in ("Agent", "BGC"):
         # not wired to real AI/BGC yet — send a simple placeholder ack so the
