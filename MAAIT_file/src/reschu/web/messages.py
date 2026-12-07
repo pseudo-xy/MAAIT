@@ -66,22 +66,28 @@ def make_incoming(usv, world) -> dict:
     }
 
 
-def alert(sender: str, text: str, world) -> dict:
+def alert(sender: str, text: str, world, key: str | None = None) -> dict:
     """An important incoming message: the console makes its sender's button in
-    the message box blink until the operator clicks it."""
+    the message box blink until the operator clicks it. `key` names the alert:
+    a repeat with the same key (BGC's 30 s reminder about the same wrong label,
+    the 15 s comms-edge reminder) does not make the button blink again once the
+    operator has clicked it; a new key does."""
+    mid = _next_id()
     return {
-        "id": _next_id(),
+        "id": mid,
         "sender": sender,
         "mission_min": round(world.mission_time_min, 2),
         "kind": "incoming",
         "important": True,
+        "key": key or f"msg-{mid}",
         "text": text,
     }
 
 
-def operator_message(text: str, to: str, world) -> dict:
-    """Record the operator's outgoing message (shown in the thread)."""
-    return {
+def operator_message(text: str, to: str, world, reply_to: dict | None = None) -> dict:
+    """Record the operator's outgoing message (shown in the thread). `reply_to`
+    is the incoming message being answered ({id, sender, text}), if any."""
+    m = {
         "id": _next_id(),
         "sender": "Operator",
         "kind": "thread",
@@ -89,6 +95,11 @@ def operator_message(text: str, to: str, world) -> dict:
         "mission_min": round(world.mission_time_min, 2),
         "text": text,
     }
+    if reply_to:
+        m["reply_to"] = {"id": reply_to.get("id"),
+                         "sender": str(reply_to.get("sender", ""))[:20],
+                         "text": str(reply_to.get("text", ""))[:200]}
+    return m
 
 
 # What the operator can ask about. Each topic is matched by keywords in the

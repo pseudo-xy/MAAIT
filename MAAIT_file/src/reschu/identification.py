@@ -247,3 +247,33 @@ def manual_identify(
     from .manual_engagement import claim
     claim(world, usv, boat, world.mission_time_min)
     return True
+
+
+def operator_relabel(world: World, boat_id: str, as_class: Perception) -> bool:
+    """Operator corrects a label from the Contacts table (no USV needed).
+
+    Only a contact that already has a label can be relabelled; Unknown is not a
+    choice. The boat keeps its true behavior; the new label counts as another
+    identification attempt (so the misID metrics stay comparable). Any USV
+    working this contact lets it go, so the team re-plans from the new label:
+    an AI USV circling a civilian that was wrongly called an enemy stops, and a
+    contact newly labelled enemy is picked up by the AI team. Returns True if
+    the label changed."""
+    boat = world.boat(boat_id)
+    if boat is None or not boat.identified or boat.left_grid or boat.eliminated:
+        return False
+    if as_class is Perception.UNKNOWN or boat.perceived_class is as_class:
+        return False
+    from .usv_movement import _release
+    now = world.mission_time_min
+    for u in world.usvs:
+        if u.assigned_target_id == boat.id:
+            _release(u, boat, now)
+            u.assigned_target_id = None
+            u.circling_since_min = None
+            u.assignment_pinned = False
+    boat.manual_handler = None
+    boat.identify(as_class=as_class)
+    boat.identified_by_mode = "operator"
+    boat.identified_by = "Operator"
+    return True

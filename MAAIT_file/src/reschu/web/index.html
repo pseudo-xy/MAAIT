@@ -396,9 +396,34 @@
   .incominglist .imsg.important { border-left:4px solid #e08a00; background:#fff8ec; }
   .incominglist .ifilter { font-size:11px; color:var(--muted); padding:2px 2px 4px; }
   .incominglist .ifilter b { color:#1f5fd1; }
+
+  /* ---- reply to an incoming message ---- */
+  .incominglist .ireply { margin-left:auto; font-size:10px; font-weight:700; color:#1f5fd1; cursor:pointer;
+    padding:1px 7px; border:1px solid #c9d8f1; border-radius:9px; background:#fff; user-select:none; }
+  .incominglist .ireply:hover { background:#eaf1fd; border-color:#1f5fd1; }
+  .incominglist .imsg.replying { outline:2px solid #1f5fd1; outline-offset:-1px; }
+  #replybar { display:none; align-items:center; gap:6px; margin-top:6px; padding:4px 6px 4px 8px; font-size:11px;
+    background:#eef4fd; border-left:3px solid #1f5fd1; border-radius:4px; color:#1f3550; }
+  #replybar .rq { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #replybar .rx { cursor:pointer; color:#5b6b7d; font-weight:700; padding:0 4px; }
+  #replybar .rx:hover { color:#c0392b; }
+  .msgthread .rquote { font-size:10px; opacity:.75; border-left:2px solid currentColor; padding-left:5px; margin-bottom:3px;
+    overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100%; }
+  /* ---- correct a label from the Contacts table ---- */
+  #op-table .pill.relabelable { cursor:pointer; }
+  #op-table .pill.relabelable:hover { box-shadow:0 0 0 2px rgba(31,95,209,.35); }
+  #relabelMenu { position:fixed; z-index:60; display:none; background:#fff; border:1px solid #c8d2de; border-radius:8px;
+    box-shadow:0 6px 18px rgba(15,30,50,.18); padding:4px 0; min-width:150px; font-size:13px; }
+  #relabelMenu .mhead { color:#5b6b7d; font-size:10.5px; padding:4px 10px 5px; text-transform:uppercase; letter-spacing:.4px; }
+  #relabelMenu button { display:flex; align-items:center; gap:8px; width:100%; text-align:left; background:none; border:0;
+    padding:6px 12px; font-size:13px; cursor:pointer; color:#17212e; }
+  #relabelMenu button:hover { background:#eef4fd; }
+  #relabelMenu button.cur { color:#8a97a8; cursor:default; background:none; }
+  #relabelMenu .dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
 </style>
 </head>
 <body class="prestart">
+<div id="relabelMenu"></div>
 <header>
   <div class="title">MAAIT</div>
   <div class="clock" id="clock">t = — min</div>
@@ -450,6 +475,7 @@
       <div class="msgcompose">
         <div id="recipients" class="recipients"></div>
         <div id="msgthread" class="msgthread"></div>
+        <div id="replybar"><span class="rq"></span><span class="rx" title="Cancel reply">✕</span></div>
         <div class="msginput">
           <input id="msgtext" type="text" placeholder="Message selected…" autocomplete="off">
           <button id="msgsend">Send</button>
@@ -570,7 +596,11 @@ drawLegendIcons();
 const proto = location.protocol === 'https:' ? 'wss' : 'ws';
 const sock = new WebSocket(`${proto}://${location.host}/ws`);
 sock.onmessage = (e) => {
-  state = JSON.parse(e.data); window.state = state;
+  const data = JSON.parse(e.data);
+  // the echo of a sent message (and the replies) only feeds the message box;
+  // it is not a world state
+  if (data.type === 'messages'){ ingestMessages(data.messages || []); return; }
+  state = data; window.state = state;
   // START GATE: show the overlay while awaiting_start; hide once the run begins
   if (state.awaiting_start){ document.getElementById('startoverlay').style.display='flex'; }
   else if (state.now_min > 0){ document.getElementById('startoverlay').style.display='none'; }
@@ -1407,7 +1437,7 @@ function updatePanels(){
       : '—';
     opBody.insertAdjacentHTML('beforeend', `
       <tr><td>${b.id}</td>
-      <td><span class="pill c-${pc}">${pc}</span></td>
+      <td><span class="pill c-${pc}${b.identified ? ' relabelable' : ''}" data-boat="${b.id}"${b.identified ? ' title="Double-click to correct this label"' : ''}>${pc}</span></td>
       <td>${b.threat_tier||'—'}</td>
       <td>${preview}</td></tr>`);
   }
@@ -1638,6 +1668,41 @@ document.getElementById('op-table').addEventListener('click', (e)=>{
   renderVideo();
 });
 
+// double-click a label in Contacts -> pick the right label (no USV needed).
+// The table is rebuilt every update, so the double-click is detected by hand.
+let lastPillClick = {boat:null, t:0};
+const RELABEL_COLORS = {civilian:'#8a97a8', friendly:'#1aa3d9', enemy:'#e0403f'};
+document.getElementById('op-table').addEventListener('click', (e)=>{
+  const pill = e.target.closest('.pill.relabelable'); if (!pill) return;
+  const now = performance.now(), id = pill.dataset.boat;
+  if (lastPillClick.boat === id && now - lastPillClick.t < 450){
+    lastPillClick = {boat:null, t:0};
+    openRelabel(id, pill.getBoundingClientRect());
+  } else lastPillClick = {boat:id, t:now};
+});
+function openRelabel(boatId, r){
+  const b = state && state.boats.find(x => x.id === boatId); if (!b || !b.identified) return;
+  const m = document.getElementById('relabelMenu');
+  m.innerHTML = `<div class="mhead">Correct ${boatId}'s label</div>` + ['civilian','friendly','enemy'].map(c =>
+    `<button data-c="${c}" class="${b.perceived_class===c?'cur':''}"><span class="dot" style="background:${RELABEL_COLORS[c]}"></span>${c[0].toUpperCase()+c.slice(1)}${b.perceived_class===c?' (current)':''}</button>`).join('');
+  m.dataset.boat = boatId; m.style.display = 'block';
+  const mw = m.offsetWidth, mh = m.offsetHeight;
+  let x = r.left, y = r.bottom + 4;
+  if (x + mw > innerWidth - 6) x = innerWidth - mw - 6;
+  if (y + mh > innerHeight - 6) y = r.top - mh - 4;
+  m.style.left = x + 'px'; m.style.top = y + 'px';
+}
+function closeRelabel(){ document.getElementById('relabelMenu').style.display = 'none'; }
+document.getElementById('relabelMenu').addEventListener('click', (e)=>{
+  const btn = e.target.closest('button'); if (!btn) return;
+  const id = document.getElementById('relabelMenu').dataset.boat;
+  if (!btn.classList.contains('cur') && sock.readyState === 1)
+    sock.send(JSON.stringify({action:'relabel', boat_id:id, perceived:btn.dataset.c}));
+  closeRelabel();
+});
+document.addEventListener('mousedown', (e)=>{ if (!e.target.closest('#relabelMenu') && !e.target.closest('#op-table .pill')) closeRelabel(); });
+document.addEventListener('keydown', (e)=>{ if (e.key === 'Escape') closeRelabel(); });
+
 // double-click a camera tile to enlarge that USV's feed in the Video panel
 document.getElementById('camgrid').addEventListener('dblclick', (e)=>{
   const tile = e.target.closest('.camtile');
@@ -1709,6 +1774,15 @@ let msgRecipient = "ALL USV";
 // senders with an important message the operator has not looked at yet:
 // their button blinks until it is clicked
 const blinkSenders = new Set();
+// alerts already seen (by key): a repeat of one (BGC's 30 s reminder, the 15 s
+// comms-edge reminder) does not start the blink again
+const ackKeys = new Set();
+function ackSender(r){
+  for (const m of incomingMsgs) if (m.sender === r && m.important && m.key) ackKeys.add(m.key);
+  blinkSenders.delete(r);
+}
+// replying to an incoming message
+let replyTo = null;
 const seenMsgIds = new Set();
 const threadMsgs = [];
 const incomingMsgs = [];
@@ -1742,7 +1816,8 @@ function renderRecipients(){
 }
 document.getElementById("recipients").addEventListener("click",(e)=>{
   const chip=e.target.closest(".chip"); if(!chip) return;
-  blinkSenders.delete(chip.dataset.r);               // looked at: stop blinking
+  ackSender(chip.dataset.r);                         // looked at: stop blinking
+  if (replyTo && replyTo.sender !== chip.dataset.r) setReply(null);   // another recipient: drop the reply
   if(chip.classList.contains("disabled")){           // can't message an out-of-range USV,
     msgRecipient=chip.dataset.r;                     // but can still read what it sent
     renderRecipients(); renderIncoming(); return;
@@ -1752,7 +1827,8 @@ document.getElementById("recipients").addEventListener("click",(e)=>{
 function renderThread(){
   const host=document.getElementById("msgthread"); if(!host) return;
   host.innerHTML = threadMsgs.map(m=>{
-    if(m.sender==="Operator"){ return `<div><div class="mine">${escapeHtml(m.text)}</div><div class="meta" style="text-align:right">Operator → ${m.to||""} · ${fmtTime(m.mission_min)}</div></div>`; }
+    if(m.sender==="Operator"){ const q = m.reply_to ? `<div class="rquote">↩ ${escapeHtml(m.reply_to.sender)}: ${escapeHtml(m.reply_to.text)}</div>` : '';
+      return `<div><div class="mine">${q}${escapeHtml(m.text)}</div><div class="meta" style="text-align:right">Operator → ${m.to||""} · ${fmtTime(m.mission_min)}</div></div>`; }
     return `<div><div class="theirs">${escapeHtml(m.text)}</div><div class="meta">${m.sender} · ${fmtTime(m.mission_min)}</div></div>`;
   }).join("");
   host.scrollTop=host.scrollHeight;
@@ -1764,14 +1840,15 @@ function renderIncoming(){
   const only = (msgRecipient && msgRecipient !== "ALL USV") ? msgRecipient : null;
   const list = incomingMsgs.filter(m => !only || m.sender === only);
   const note = only ? `<div class="ifilter">Showing messages from <b>${only}</b> only — click ALL USV to see all.</div>` : "";
-  host.innerHTML = note + list.slice().reverse().map(m=>{ return `<div class="imsg${m.important?' important':''}"><div class="ihead"><span class="iname">${m.sender}</span><span class="itime">${fmtTime(m.mission_min)}</span></div><div class="itext">${escapeHtml(m.text)}</div></div>`; }).join("")
+  host.innerHTML = note + list.slice().reverse().map(m=>{ const rp = (replyTo && replyTo.id === m.id) ? ' replying' : '';
+    return `<div class="imsg${m.important?' important':''}${rp}" data-id="${m.id}"><div class="ihead"><span class="iname">${m.sender}</span><span class="itime">${fmtTime(m.mission_min)}</span><span class="ireply" title="Reply to ${m.sender}">↩ Reply</span></div><div class="itext">${escapeHtml(m.text)}</div></div>`; }).join("")
     + (only && !list.length ? `<div class="ifilter">No messages from ${only} yet.</div>` : "");
 }
 function ingestMessages(msgs){
   for(const m of msgs){ if(seenMsgIds.has(m.id)) continue; seenMsgIds.add(m.id);
     if(m.kind==="incoming"){
       incomingMsgs.push(m); if(incomingMsgs.length>200) incomingMsgs.shift();
-      if(m.important && m.sender) blinkSenders.add(m.sender);
+      if(m.important && m.sender && !(m.key && ackKeys.has(m.key))) blinkSenders.add(m.sender);
     } else {
       // thread message: the operator's own send stays in the thread only;
       // replies (from a USV / Agent / BGC) ALSO flow into the incoming feed.
@@ -1786,9 +1863,36 @@ function ingestMessages(msgs){
 function sendMessage(){ const inp=document.getElementById("msgtext"); const text=inp.value.trim(); if(!text) return;
   if(msgRecipient.startsWith("USV-") && usvOutOfRange(msgRecipient)){      // RTB / out of range / no fuel
     inp.value=""; inp.placeholder=`${msgRecipient}: ${usvOffReason(msgRecipient)}. Message not sent.`; return; }
-  if(sock.readyState===1){ sock.send(JSON.stringify({action:"send_message",to:msgRecipient,text})); } inp.value=""; }
+  const payload = {action:"send_message",to:msgRecipient,text};
+  if (replyTo && replyTo.sender === msgRecipient) payload.reply_to = {id:replyTo.id, sender:replyTo.sender, text:replyTo.text};
+  if(sock.readyState===1){ sock.send(JSON.stringify(payload)); } inp.value=""; setReply(null); }
+// click an incoming message: its sender stops blinking; "Reply" answers it in the Message box
+function setReply(m){
+  replyTo = m ? {id:m.id, sender:m.sender, text:m.text} : null;
+  const bar = document.getElementById("replybar");
+  if (replyTo){
+    bar.querySelector(".rq").innerHTML = `Replying to <b>${escapeHtml(replyTo.sender)}</b>: “${escapeHtml(replyTo.text)}”`;
+    bar.style.display = "flex";
+  } else bar.style.display = "none";
+  const inp = document.getElementById("msgtext");
+  inp.placeholder = replyTo ? `Reply to ${replyTo.sender}…` : "Message selected…";
+  renderIncoming();
+}
+document.getElementById("replybar").querySelector(".rx").addEventListener("click", ()=>setReply(null));
+document.getElementById("incominglist").addEventListener("click",(e)=>{
+  const item = e.target.closest(".imsg"); if(!item) return;
+  const m = incomingMsgs.find(x => String(x.id) === item.dataset.id); if(!m) return;
+  ackSender(m.sender);
+  if (e.target.closest(".ireply")){
+    if (msgRecipients().includes(m.sender)) msgRecipient = m.sender;
+    setReply(m);
+    const inp = document.getElementById("msgtext");
+    if (m.sender.startsWith("USV-") && usvOutOfRange(m.sender)) inp.placeholder = `${m.sender}: ${usvOffReason(m.sender)}. It can't receive a reply.`;
+    renderRecipients(); inp.focus();
+  } else renderRecipients();
+});
 document.getElementById("msgsend").addEventListener("click", sendMessage);
-document.getElementById("msgtext").addEventListener("keydown",(e)=>{ if(e.key==="Enter") sendMessage(); });
+document.getElementById("msgtext").addEventListener("keydown",(e)=>{ if(e.key==="Enter") sendMessage(); else if(e.key==="Escape" && replyTo) setReply(null); });
 renderRecipients(); renderThread(); renderIncoming();
 
 </script>

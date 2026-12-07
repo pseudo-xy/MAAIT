@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from ..assignment import reassign_usv, retarget_usv
 from ..behaviors import UNITS_PER_KNOT_MIN
 from ..engine import SimulationEngine, danger_zone_radius
-from ..identification import identify_range, manual_identify
+from ..identification import identify_range, manual_identify, operator_relabel
 from ..scenario import simple_world, world_from_config, default_config
 from ..types import Perception, Vec2
 
@@ -978,7 +978,8 @@ def _alerts(w, st: dict, queue: list) -> None:
             if (b.identified and u is not None and b.identified_by_mode != "manual"
                     and _can_talk(u)):
                 label = getattr(b.perceived_class, "value", b.perceived_class)
-                queue.append(_messages.alert(u.id, f"Identified {b.id} as {label}.", w))
+                queue.append(_messages.alert(u.id, f"Identified {b.id} as {label}.", w,
+                                             key=f"id:{b.id}:{n}"))
         seen[b.id] = n
 
     # 2) BGC: wrong labels, every 30 s until corrected
@@ -995,7 +996,8 @@ def _alerts(w, st: dict, queue: list) -> None:
         if now + 1e-9 >= rec[1]:
             label = getattr(b.perceived_class, "value", b.perceived_class)
             queue.append(_messages.alert(
-                "BGC", f"{b.id} is wrongly identified as {label}. Correct its ID.", w))
+                "BGC", f"{b.id} is wrongly identified as {label}. Correct its ID.", w,
+                key=f"wrong:{b.id}:{rec[0]}"))
             wrong[b.id] = (rec[0], rec[1] + BGC_WRONG_ID_EVERY_MIN)
 
     # 3) fuel nearing the 20% return-to-base limit
@@ -1011,17 +1013,19 @@ def _alerts(w, st: dict, queue: list) -> None:
                 text = (f"Fuel below 20%. Can no longer return to base."
                         if lvl == 20 else
                         f"Fuel {lvl}%. Send me to base before it drops below 20%.")
-                queue.append(_messages.alert(u.id, text, w))
+                queue.append(_messages.alert(u.id, text, w, key=f"fuel:{u.id}:{lvl}"))
 
     # 4) comms at the edge of range: now, then every 15 s while it lasts
-    edge = st.setdefault("edge_next", {})
+    edge = st.setdefault("edge_next", {})     # usv id -> (next alert time, episode start)
     for u in w.usvs:
         if u.left_grid or u.rtb or u.out_of_fuel or u.comms_state.value != "near_edge":
             edge.pop(u.id, None)
             continue
-        if u.id not in edge or now + 1e-9 >= edge[u.id]:
-            queue.append(_messages.alert(u.id, "Comms at the edge of range. Signal weak.", w))
-            edge[u.id] = now + COMMS_EDGE_EVERY_MIN
+        if u.id not in edge or now + 1e-9 >= edge[u.id][0]:
+            start = edge[u.id][1] if u.id in edge else now
+            queue.append(_messages.alert(u.id, "Comms at the edge of range. Signal weak.", w,
+                                         key=f"edge:{u.id}:{start:.3f}"))
+            edge[u.id] = (now + COMMS_EDGE_EVERY_MIN, start)
 
 
 def _clip_for(usv, boat):
@@ -1342,6 +1346,10 @@ async def ws(sock: WebSocket) -> None:
                     await _handle_set_speed(world, lock, msg)
                     _log_op(_manual_usv_id(world), "set_speed",
                             f"{msg.get('knots','')} knt")
+                elif action == "relabel":
+                    await _handle_relabel(world, lock, msg, sock)
+                    _log_op("", "relabel",
+                            f"{msg.get('boat_id','')} -> {msg.get('perceived','')}")
                 elif action == "change_target":
                     await _handle_change_target(world, lock, msg)
                     _log_op(msg.get("usv_id",""), "change_target",
@@ -1380,14 +1388,16 @@ async def ws(sock: WebSocket) -> None:
                 elif action == "send_message":
                     text = (msg.get("text") or "").strip()
                     to = msg.get("to") or "ALL USV"
+                    rt = msg.get("reply_to") if isinstance(msg.get("reply_to"), dict) else None
                     if text:
                         async with lock:
                             w = engine.world
                             # echo the operator's message, then the USV reply/ies
-                            out = [_messages.operator_message(text, to, w)]
+                            out = [_messages.operator_message(text, to, w, reply_to=rt)]
                             out += _messages.replies_to(text, to, w, msg_rng)
                         await sock.send_json({"type": "messages", "messages": out})
-                        _log_op("", "message", f"to {to}: {text}")
+                        _log_op("", "message", f"to {to}: {text}" + (
+                            f" (reply to {rt.get('sender','')}: {str(rt.get('text',''))[:80]})" if rt else ""))
                 # ------------------------------------------------------------ #
                 elif action == "start":
                     # a new run replaces the previous run's results
@@ -1486,6 +1496,21 @@ async def _handle_move_to(world, lock, msg) -> None:
         return
     async with lock:
         manual.manual_destination = world.grid.clamp(Vec2(x=float(x), y=float(y)))
+
+
+async def _handle_relabel(world, lock, msg, sock) -> None:
+    """Operator corrects a contact's label from the Contacts table."""
+    try:
+        as_class = Perception(msg.get("perceived", ""))
+    except ValueError:
+        return
+    async with lock:
+        ok = operator_relabel(world, msg.get("boat_id"), as_class)
+        result = _state_payload(world)
+        result["type"] = "state"
+        result["last_action"] = {"boat_id": msg.get("boat_id"),
+                                 "perceived": msg.get("perceived"), "ok": ok}
+        await sock.send_json(result)
 
 
 async def _handle_classify(world, lock, msg, sock) -> None:

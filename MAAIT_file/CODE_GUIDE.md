@@ -671,6 +671,12 @@ manual USV on a fixed patrol heading stops at the coast like it would at an edge
 - **Console:** the state message carries `map_id`, and `index.html` loads `/maps/<id>/image` as the background.
 - **Hosting:** on Render, set `MAAIT_DATA_DIR` to a persistent disk, or uploaded maps disappear when the service restarts or redeploys.
 
+## Message box: alerts, replies; correcting labels
+
+- **Blinking buttons:** an important message (`messages.alert`) makes its sender's button blink until the operator clicks the button (or the message). Each alert has a `key`. Repeats of the same alert (BGC's 30 s reminder about the same wrong label: `wrong:<boat>:<attempt>`; the 15 s comms-edge reminder: `edge:<usv>:<start>`) do not restart the blink once it has been clicked. A new alert (a new key: another wrong label, a new fuel level, a new ID report) does.
+- **Reply:** every incoming message has a "Reply" button. It selects that sender in the Message box, shows "Replying to …" above the input, and the sent message carries `reply_to {id, sender, text}`. The thread shows the quoted line, and the server log records it. Esc or ✕ cancels; picking another recipient drops the reply.
+- **Correcting a label:** double-click a label in the Contacts table → Civilian / Friendly / Enemy. This sends the `relabel` action → `identification.operator_relabel`. Only a contact that already has a label can be changed, and no USV has to be nearby. The new label counts as one more identification attempt. Any USV working the contact lets it go, so the team re-plans from the new label. `identified_by` becomes "Operator". BGC's wrong-label reminders stop once the label is right.
+
 ## Quick "I want to change X" index
 
 | I want to change... | File | What to edit |
