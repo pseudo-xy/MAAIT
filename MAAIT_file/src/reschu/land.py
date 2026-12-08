@@ -64,8 +64,8 @@ def _mid(world_or_id) -> str:
 # Boats and USVs are drawn bigger than one cell, so they keep this many cells
 # clear of the coast (BUFFER: never closer; ROUTE_BUFFER: paths are planned
 # this far off, where the sea allows).
-BUFFER = 2
-ROUTE_BUFFER = 3
+BUFFER = 1
+ROUTE_BUFFER = 2
 
 
 def _grow(a: np.ndarray, n: int) -> np.ndarray:

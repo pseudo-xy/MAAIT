@@ -642,8 +642,8 @@ The console draws a real chart (`web/static/map.jpg`) under the grid. `land.py`
 holds the matching land map, `data/land_cells.txt`: the large map's 120 x 75
 cells as 75 lines of '#' (land) / '.' (sea), row 1 = top. It is built by
 `tools/make_land_mask.py` (a cell is land when a quarter or more of it is land
-on the chart) and can be edited by hand to flip cells. Boats and USVs keep two
-cells clear of land (`BUFFER`) and plan routes three cells off (`ROUTE_BUFFER`),
+on the chart) and can be edited by hand to flip cells. Boats and USVs keep one
+cell clear of land (`BUFFER`) and plan routes two cells off (`ROUTE_BUFFER`),
 because their icons are bigger than a cell. The helpers:
 
 - `is_land(world, p)` / `to_water(world, p)` — test a point / move it to the nearest sea.
