@@ -762,3 +762,14 @@ of being hardcoded.
 - Scope: only settings the sim supports (counts, mission duration, boat setup,
   USV mode+start). The mockup's timed mode-sequence and comms schedule are NOT
   built (they need engine features that don't exist yet).
+
+## Camera feeds keep their places
+
+Every USV the mission started with keeps its camera tile, in the same spot, for
+the whole mission. The server sends `usv_roster` (all USV ids in starting order,
+fixed by the first state) and `lost_usvs` (ids destroyed by aggressive boats,
+recorded in `engine.py` when a USV is dropped from `world.usvs`). In
+`index.html`, `cameraUsvs()` builds the tile list from the roster: a USV that is
+no longer in `state.usvs` gets a greyed-out "LOST" tile, and RTB, off-grid and
+out-of-fuel USVs get greyed-out tiles too, so the other feeds never move.
+Double-clicking an inactive tile shows its status in the Video Panel.

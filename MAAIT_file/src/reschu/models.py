@@ -497,6 +497,11 @@ class World(BaseModel):
     land: bool = False
     # which map (chart + land cells) this world uses: "default" or an uploaded map id
     map_id: str = "default"
+    # every USV the mission started with, in order (filled from the first
+    # state sent to the console), and the ones destroyed since: the console
+    # keeps a greyed-out camera tile for them instead of re-flowing the grid.
+    usv_roster: list[str] = Field(default_factory=list)
+    lost_usvs: list[str] = Field(default_factory=list)
 
     def usv(self, usv_id: str) -> USV | None:
         return next((u for u in self.usvs if u.id == usv_id), None)

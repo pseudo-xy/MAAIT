@@ -174,6 +174,13 @@
   .camtile .noglyph::after { content:''; position:absolute; left:-3px; top:50%; width:40px; height:2px;
     background:#5b6675; transform:rotate(-45deg); transform-origin:center; }
   .camtile .nolbl { font-size:8.5px; margin-top:6px; letter-spacing:1px; }
+  /* inactive feeds (RTB, off grid, out of fuel, lost) stay in place, greyed out */
+  .camtile.offline, .bigtile.offline { background:repeating-linear-gradient(135deg,#121820 0 6px,#0d1219 6px 12px); }
+  .camtile.offline .cid, .bigtile.offline .cid { color:#7b8696; }
+  .offline .cstat.offstat { background:#2a323d; color:#9aa5b4; }
+  .camtile.lost .noglyph, .camtile.lost .noglyph::after { border-color:#8a4b4b; }
+  .camtile.lost .noglyph::after { background:#8a4b4b; }
+  .camtile.lost .nolbl, .bigtile.lost .empty { color:#b46a6a; }
 
   /* Health & status */
   .healthlist { display:flex; flex-direction:column; }
@@ -1486,7 +1493,7 @@ function simRunning(){ return !!(state && !state.awaiting_start && state.now_min
 // the same clip is still showing, so it doesn't restart on every frame.
 function buildTile(u, big){
   const seen = simRunning() ? u.camera : null;   // {boat_id, video} or null
-  const offline = u.left_grid || u.rtb || u.out_of_fuel;
+  const offline = u.lost || u.left_grid || u.rtb || u.out_of_fuel;
   const tile = document.createElement('div');
   tile.className = (big ? 'bigtile' : 'camtile') + (!big && u.id===selectedVideoUsv ? ' sel' : '');
   tile.dataset.usv = u.id;
@@ -1494,10 +1501,12 @@ function buildTile(u, big){
 
   if (offline){
     tile.classList.add('offline');
-    tile.dataset.offkey = 'off' + (u.out_of_fuel ? '-dry' : u.left_grid ? '-gone' : '-rtb');
+    tile.classList.toggle('lost', !!u.lost);
+    tile.dataset.offkey = _offKey(u);
     tile.innerHTML = `<div class="cid">${big ? usvLabel(u) : u.id}</div>
-      ${big?`<div class="empty">${u.out_of_fuel?'OUT OF FUEL — NO POWER':u.left_grid?'RTB — OFF GRID':'RETURNING TO BASE'}</div>`
-           :`<div class="noglyph"></div><div class="nolbl">${u.out_of_fuel?'OUT OF FUEL':u.left_grid?'RTB — OFF GRID':'RETURNING'}</div>`}`;
+      <div class="cstat offstat">${u.lost?'lost':u.out_of_fuel?'no power':'offline'}</div>
+      ${big?`<div class="empty">${u.lost?'USV LOST — NO SIGNAL':u.out_of_fuel?'OUT OF FUEL — NO POWER':u.left_grid?'RTB — OFF GRID':'RETURNING TO BASE'}</div>`
+           :`<div class="noglyph"></div><div class="nolbl">${u.lost?'LOST':u.out_of_fuel?'OUT OF FUEL':u.left_grid?'RTB — OFF GRID':'RETURNING'}</div>`}`;
     return tile;
   }
   const st = _camStatus(u);
@@ -1577,6 +1586,23 @@ function fitFrames(){
 window.addEventListener('resize', fitFrames);
 new ResizeObserver(fitFrames).observe(document.querySelector('.camvidrow'));
 
+function _offKey(u){ return 'off' + (u.lost ? '-lost' : u.out_of_fuel ? '-dry' : u.left_grid ? '-gone' : '-rtb'); }
+
+// Every USV the mission started with keeps its camera tile, in the same place,
+// for the whole mission. A destroyed USV is no longer in state.usvs: it gets a
+// greyed-out "LOST" tile (built from the last state it was seen in), so the
+// other feeds never move.
+const camLastSeen = {};
+function cameraUsvs(){
+  state.usvs.forEach(u => { camLastSeen[u.id] = u; });
+  const live = Object.fromEntries(state.usvs.map(u => [u.id, u]));
+  const roster = (state.usv_roster && state.usv_roster.length) ? state.usv_roster : state.usvs.map(u => u.id);
+  const list = roster.map(id => live[id] ||
+    Object.assign({}, camLastSeen[id] || {id, mode:''}, {id, lost:true, camera:null}));
+  state.usvs.forEach(u => { if (!roster.includes(u.id)) list.push(u); });
+  return list;
+}
+
 function syncTiles(container, usvs, big){
   const have = {};
   Array.from(container.children).forEach(t=>{ if(t.dataset && t.dataset.usv) have[t.dataset.usv]=t; });
@@ -1588,8 +1614,8 @@ function syncTiles(container, usvs, big){
   usvs.forEach(u=>{
     const old = have[u.id];
     const seen = simRunning() ? u.camera : null;
-    const offline = u.left_grid || u.rtb || u.out_of_fuel;
-    const newKey = offline ? ('off' + (u.out_of_fuel ? '-dry' : u.left_grid ? '-gone' : '-rtb')) : (seen ? seen.video : 'idle');
+    const offline = u.lost || u.left_grid || u.rtb || u.out_of_fuel;
+    const newKey = offline ? _offKey(u) : (seen ? seen.video : 'idle');
     if (old && container.contains(old)){
       const vid = old.querySelector('video');
       const oldKey = vid ? vid.dataset.key : (old.dataset.offkey || 'idle');
@@ -1609,14 +1635,15 @@ function renderCameras(){
   const grid = document.getElementById('camgrid');
   if (!grid || !state) return;
   // lay the tiles out to fit every USV: 2x2 up to 4, then two rows (e.g. 4x2 for 8)
-  const n = state.usvs.length, cols = n <= 4 ? 2 : Math.ceil(n / 2), rows = Math.max(1, Math.ceil(n / cols));
+  const usvs = cameraUsvs();
+  const n = usvs.length, cols = n <= 4 ? 2 : Math.ceil(n / 2), rows = Math.max(1, Math.ceil(n / cols));
   grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
   grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
   grid.classList.toggle('many', cols > 2);
   // 16:9 tiles: the whole grid is (cols x 16) : (rows x 9)
   grid.dataset.cols = cols; grid.dataset.rows = rows;
   fitFrames();
-  syncTiles(grid, state.usvs, false);
+  syncTiles(grid, usvs, false);
   renderVideo();
 }
 
@@ -1647,7 +1674,7 @@ function renderVideo(){
     return;
   }
 
-  const u = state.usvs.find(x => x.id === selectedVideoUsv);
+  const u = cameraUsvs().find(x => x.id === selectedVideoUsv);
   if (!u){
     if (!host.querySelector('.vidplaceholder'))
       host.innerHTML = `<div class="empty vidplaceholder">Double-click a camera feed to enlarge it here, or click a contact's Preview.</div>`;

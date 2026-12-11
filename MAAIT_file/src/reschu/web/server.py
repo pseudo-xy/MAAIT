@@ -1150,6 +1150,20 @@ def _agent_links(world) -> list[dict]:
     return links
 
 
+def _usv_roster(world) -> list[str]:
+    """Every USV the mission started with, in order. Destroyed USVs leave
+    world.usvs, so the first state fixes the list; the console keeps a
+    greyed-out camera tile for any USV no longer in world.usvs."""
+    ids = [u.id for u in world.usvs]
+    if not world.usv_roster or world.mission_time_min <= 0:
+        world.usv_roster = list(ids)
+    else:
+        for uid in ids:                      # a USV added mid-mission goes last
+            if uid not in world.usv_roster:
+                world.usv_roster.append(uid)
+    return list(world.usv_roster)
+
+
 def _state_payload(world) -> dict:
     # capture the pre-identification camera clip for each boat: for every USV,
     # what it currently sees; if that boat is still unidentified, remember the
@@ -1178,6 +1192,8 @@ def _state_payload(world) -> dict:
         "identify_range": identify_range(world.grid),
         "danger_zone": danger_zone_radius(world.grid),
         "usvs": [_usv_payload(u, world) for u in world.usvs],
+        "usv_roster": _usv_roster(world),
+        "lost_usvs": list(world.lost_usvs),
         "boats": [_boat_payload(b, world) for b in world.boats],
         "manual_links": _manual_links(world),
         "agent_links": _agent_links(world),

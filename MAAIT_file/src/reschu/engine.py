@@ -307,6 +307,8 @@ class SimulationEngine:
             )
             if hit:
                 u.eliminated = True   # dropped from the world (disappears)
+                if u.id not in w.lost_usvs:
+                    w.lost_usvs.append(u.id)
             else:
                 survivors.append(u)
         if len(survivors) != len(w.usvs):
