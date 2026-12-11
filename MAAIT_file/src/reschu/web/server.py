@@ -244,7 +244,8 @@ def _write_results_csv(world, config: dict,
     # ---- operator action log ----
     if operator_log:
         op_name = f"results-{ts}-operator.csv"
-        op_fields = ["mission_min", "usv_id", "usv_mode", "action", "detail"]
+        op_fields = ["seq", "wall_time", "mission_min", "category", "action", "target",
+                     "usv_id", "usv_mode", "detail", "outcome"]
         with (RESULTS_DIR / op_name).open("w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=op_fields)
             w.writeheader()
@@ -1236,17 +1237,42 @@ async def ws(sock: WebSocket) -> None:
     operator_log: list = []      # one row per operator action
     saved = {"done": False}
 
-    def _log_op(usv_id: str, action: str, detail: str = "") -> None:
-        """Record one operator action with the mission time and the USV's mode."""
+    def _log_op(usv_id: str, action: str, detail: str = "", *, category: str = "command",
+                target: str = "", outcome: str = "") -> None:
+        """Record one operator action: wall-clock time (ms), mission time, what
+        kind of row it is (command = something the simulation acted on; click =
+        anything else the operator clicked in the console), the exact action,
+        what it was aimed at, the USV and its mode, full detail and the result."""
         w = engine.world
         u = w.usv(usv_id) if usv_id else None
         operator_log.append({
+            "seq": len(operator_log) + 1,
+            "wall_time": _dt.now().astimezone().isoformat(timespec="milliseconds"),
             "mission_min": round(w.mission_time_min, 4),
+            "category": category,
+            "action": action,
+            "target": target,
             "usv_id": usv_id or "",
             "usv_mode": (u.mode.value if u is not None else ""),
-            "action": action,
             "detail": detail,
+            "outcome": outcome,
         })
+
+    def _cell(x, y) -> str:
+        try:
+            return _messages._grid_ref(Vec2(x=float(x), y=float(y)), engine.world)
+        except Exception:
+            return ""
+
+    def _manual():
+        return next((u for u in engine.world.usvs if u.mode.value == "manual"), None)
+
+    def _boat_desc(b) -> str:
+        if b is None:
+            return "not on the map"
+        shown = b.perceived_class.value if b.identified else "unknown"
+        return (f"shown as {shown}, true class {b.true_class.value}"
+                f"{', ' + b.behavior.value if b.true_class.value == 'enemy' else ''}, at {_cell(b.position.x, b.position.y)}")
 
     # message box: a queue of messages to push to the client, a periodic-status
     # counter (which USV reports next, and how long since the last report), and a
@@ -1344,82 +1370,157 @@ async def ws(sock: WebSocket) -> None:
         try:
             while True:
                 msg = await sock.receive_json()
-                action = msg.get("action")
-                # before Start Simulation nothing the operator does counts
-                if (not start_event.is_set() and action != "start"
-                        and not msg.get("admin_token")):
-                    continue
-                if action == "classify":
-                    await _handle_classify(world, lock, msg, sock)
-                    _log_op(_manual_usv_id(world),
-                            "classify",
-                            f"{msg.get('boat_id','')} -> {msg.get('perceived','')}")
-                elif action == "move_to":
-                    await _handle_move_to(world, lock, msg)
-                    _log_op(_manual_usv_id(world), "move_to",
-                            f"({msg.get('x','')},{msg.get('y','')})")
-                elif action == "set_speed":
-                    await _handle_set_speed(world, lock, msg)
-                    _log_op(_manual_usv_id(world), "set_speed",
-                            f"{msg.get('knots','')} knt")
-                elif action == "relabel":
-                    await _handle_relabel(world, lock, msg, sock)
-                    _log_op("", "relabel",
-                            f"{msg.get('boat_id','')} -> {msg.get('perceived','')}")
-                elif action == "change_target":
-                    await _handle_change_target(world, lock, msg)
-                    _log_op(msg.get("usv_id",""), "change_target",
-                            str(msg.get("boat_id","")))
-                # ---- DEV SPEED CONTROL (remove before deployment) ---------- #
-                elif action == "set_sim_speed":
-                    if not _admin_token_ok(msg.get("admin_token")):
-                        continue                    # administrator only
-                    try:
-                        speed_mult[0] = float(msg.get("mult", 1.0))
-                    except (TypeError, ValueError):
-                        pass
-                elif action == "set_paused":
-                    if not _admin_token_ok(msg.get("admin_token")):
-                        continue                    # administrator only
-                    paused[0] = bool(msg.get("paused", False))
-                elif action == "set_rtb":
-                    uid = msg.get("usv_id")
-                    async with lock:
-                        u = engine.world.usv(uid)
-                        # an RTB order needs a comms link and >= 20% fuel
-                        # (the button is greyed out too); see USV.rtb_blocked_reason
-                        blocked = u.rtb_blocked_reason() if u is not None else None
-                        if u is not None and not u.left_grid and not blocked:
-                            u.rtb = True
-                            # disengage immediately: drop any assignment / circle
-                            # / escort / intercept so it heads straight for the
-                            # nearest edge instead of finishing its current job.
-                            u.assigned_target_id = None
-                            u.circling_since_min = None
-                            u.intercept_target_id = None
-                            u.manual_destination = None
-                    _log_op(uid or "", "rtb", f"blocked: {blocked}" if blocked
-                            else "return to base")
-                # ------------------------------------------------------------ #
-                elif action == "send_message":
-                    text = (msg.get("text") or "").strip()
-                    to = msg.get("to") or "ALL"
-                    rt = msg.get("reply_to") if isinstance(msg.get("reply_to"), dict) else None
-                    if text:
+                try:
+                    action = msg.get("action")
+                    # before Start Simulation nothing the operator does counts
+                    if (not start_event.is_set() and action != "start"
+                            and not msg.get("admin_token")):
+                        continue
+                    if action == "classify":
+                        bid = msg.get("boat_id", ""); want = msg.get("perceived", "")
+                        b0 = engine.world.boat(bid); mu = _manual()
+                        before = (b0.identified, b0.perceived_class.value) if b0 else None
+                        dist = (round(mu.position.distance_to(b0.position), 2)
+                                if (mu and b0) else None)
+                        desc0 = _boat_desc(b0)
+                        await _handle_classify(world, lock, msg, sock)
+                        b1 = engine.world.boat(bid)
+                        if b1 is not None and b1.identified and b1.perceived_class.value == want \
+                                and before != (True, want):
+                            out = ("accepted, correct" if b1.is_correctly_identified()
+                                   else f"accepted, WRONG (true class {b1.true_class.value})")
+                        elif mu is None:
+                            out = "rejected: no manual USV"
+                        elif b0 is None:
+                            out = "rejected: boat not on the map"
+                        elif dist is not None and dist > identify_range(engine.world.grid):
+                            out = f"rejected: out of range ({dist} > {identify_range(engine.world.grid)})"
+                        else:
+                            out = "no change"
+                        _log_op(_manual_usv_id(world), "classify_contact",
+                                f"labelled {bid} as {want} from the map menu; before: {desc0}"
+                                + (f"; manual USV {dist} away" if dist is not None else ""),
+                                target=bid, outcome=out)
+                    elif action == "move_to":
+                        mu = _manual()
+                        frm = _cell(mu.position.x, mu.position.y) if mu else ""
+                        await _handle_move_to(world, lock, msg)
+                        to = _cell(msg.get('x', 0), msg.get('y', 0))
+                        _log_op(_manual_usv_id(world), "set_course",
+                                f"manual USV course from {frm} to {to} "
+                                f"(x={float(msg.get('x', 0)):.2f}, y={float(msg.get('y', 0)):.2f})"
+                                + (f" at {mu.effective_speed_knots():.1f} knt" if mu else ""),
+                                target=to, outcome="course set" if mu else "rejected: no manual USV")
+                    elif action == "set_speed":
+                        mu = _manual(); old = round(mu.effective_speed_knots(), 1) if mu else None
+                        await _handle_set_speed(world, lock, msg)
+                        _log_op(_manual_usv_id(world), "set_speed",
+                                f"manual USV speed {old} -> {msg.get('knots','')} knt (speed stepper)",
+                                target=f"{msg.get('knots','')} knt",
+                                outcome=(f"speed now {mu.effective_speed_knots():.1f} knt" if mu else "rejected: no manual USV"))
+                    elif action == "relabel":
+                        bid = msg.get("boat_id", ""); want = msg.get("perceived", "")
+                        b0 = engine.world.boat(bid)
+                        before = b0.perceived_class.value if (b0 and b0.identified) else "unknown"
+                        by = ((getattr(b0, "identified_by", "") or ("known at start" if getattr(b0, "known_at_start", False) else "")) if b0 else "")
+                        desc0 = _boat_desc(b0)
+                        await _handle_relabel(world, lock, msg, sock)
+                        b1 = engine.world.boat(bid)
+                        if b1 is not None and b1.identified and b1.perceived_class.value == want and before != want:
+                            out = ("accepted, now correct" if b1.is_correctly_identified()
+                                   else f"accepted, still WRONG (true class {b1.true_class.value})")
+                        else:
+                            out = "rejected (boat gone, unlabelled, or same label)"
+                        _log_op("", "correct_label",
+                                f"changed {bid} from {before} (labelled by {by or '?'}) to {want} "
+                                f"in the Contacts table; before: {desc0}",
+                                target=bid, outcome=out)
+                    elif action == "change_target":
+                        uid = msg.get("usv_id", ""); u0 = engine.world.usv(uid)
+                        old = (u0.assigned_target_id or "none") if u0 else "?"
+                        await _handle_change_target(world, lock, msg)
+                        u1 = engine.world.usv(uid); new = msg.get("boat_id", "")
+                        _log_op(uid, "change_target",
+                                f"{uid} target {old} -> {new or '(algorithm picks)'} from the map menu; "
+                                f"{new}: {_boat_desc(engine.world.boat(new)) if new else ''}",
+                                target=str(new),
+                                outcome=(f"now targeting {u1.assigned_target_id}" if u1 and u1.assigned_target_id
+                                         else "no target assigned"))
+                    # ---- DEV SPEED CONTROL (remove before deployment) ---------- #
+                    elif action == "set_sim_speed":
+                        if not _admin_token_ok(msg.get("admin_token")):
+                            continue                    # administrator only
+                        try:
+                            speed_mult[0] = float(msg.get("mult", 1.0))
+                        except (TypeError, ValueError):
+                            pass
+                    elif action == "set_paused":
+                        if not _admin_token_ok(msg.get("admin_token")):
+                            continue                    # administrator only
+                        paused[0] = bool(msg.get("paused", False))
+                    elif action == "set_rtb":
+                        uid = msg.get("usv_id")
                         async with lock:
-                            w = engine.world
-                            # echo the operator's message, then the USV reply/ies
-                            out = [_messages.operator_message(text, to, w, reply_to=rt)]
-                            out += _messages.replies_to(text, to, w, msg_rng)
-                        await sock.send_json({"type": "messages", "messages": out})
-                        _log_op("", "message", f"to {to}: {text}" + (
-                            f" (reply to {rt.get('sender','')}: {str(rt.get('text',''))[:80]})" if rt else ""))
-                # ------------------------------------------------------------ #
-                elif action == "start":
-                    # a new run replaces the previous run's results
-                    if not start_event.is_set():
-                        _clear_previous_results()
-                    start_event.set()   # operator pressed Start Simulation
+                            u = engine.world.usv(uid)
+                            # an RTB order needs a comms link and >= 20% fuel
+                            # (the button is greyed out too); see USV.rtb_blocked_reason
+                            blocked = u.rtb_blocked_reason() if u is not None else None
+                            if u is not None and not u.left_grid and not blocked:
+                                u.rtb = True
+                                # disengage immediately: drop any assignment / circle
+                                # / escort / intercept so it heads straight for the
+                                # nearest edge instead of finishing its current job.
+                                u.assigned_target_id = None
+                                u.circling_since_min = None
+                                u.intercept_target_id = None
+                                u.manual_destination = None
+                        _log_op(uid or "", "return_to_base",
+                                f"RTB button for {uid} in Health & Status"
+                                + (f" (fuel {u.fuel_pct:.0f}%, at {_cell(u.position.x, u.position.y)})" if u else ""),
+                                target=uid or "",
+                                outcome=f"blocked: {blocked}" if blocked else
+                                        ("ordered: returning to base" if u is not None else "rejected: USV not on the map"))
+                    # ------------------------------------------------------------ #
+                    elif action == "send_message":
+                        text = (msg.get("text") or "").strip()
+                        to = msg.get("to") or "ALL"
+                        rt = msg.get("reply_to") if isinstance(msg.get("reply_to"), dict) else None
+                        if text:
+                            async with lock:
+                                w = engine.world
+                                # echo the operator's message, then the USV reply/ies
+                                out = [_messages.operator_message(text, to, w, reply_to=rt)]
+                                out += _messages.replies_to(text, to, w, msg_rng)
+                            await sock.send_json({"type": "messages", "messages": out})
+                            _log_op("", "send_message",
+                                f"text: {text}" + (
+                                f" | replying to {rt.get('sender','')} message: {str(rt.get('text',''))}" if rt else ""),
+                                target=to,
+                                outcome=f"{len(out) - 1} repl{'y' if len(out) == 2 else 'ies'}: "
+                                        + " | ".join(f"{m.get('sender','')}: {m.get('text','')}" for m in out[1:]))
+                    # ------------------------------------------------------------ #
+                    elif action == "ui":
+                        # a click in the console that the simulation does not act on
+                        # (or the click that led to a command): logged as is
+                        _log_op(str(msg.get("usv_id") or "")[:20], str(msg.get("what") or "click")[:60],
+                                str(msg.get("detail") or "")[:500], category="click",
+                                target=str(msg.get("target") or "")[:60])
+                    elif action == "start":
+                        # a new run replaces the previous run's results
+                        if not start_event.is_set():
+                            _clear_previous_results()
+                            start_event.set()   # operator pressed Start Simulation
+                            _log_op("", "start_mission", "Start Simulation button", outcome="mission started")
+                        start_event.set()
+                except WebSocketDisconnect:
+                    raise
+                except Exception as exc:          # one bad action must not stop the loop
+                    import traceback as _tb
+                    _tb.print_exc()
+                    try:
+                        _log_op("", "error", f"{msg.get('action')}: {exc!r}", category="system")
+                    except Exception:
+                        pass
         except WebSocketDisconnect:
             engine.stop()
             start_event.set()   # unblock the waiter so the handler can clean up

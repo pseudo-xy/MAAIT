@@ -773,3 +773,30 @@ recorded in `engine.py` when a USV is dropped from `world.usvs`). In
 no longer in `state.usvs` gets a greyed-out "LOST" tile, and RTB, off-grid and
 out-of-fuel USVs get greyed-out tiles too, so the other feeds never move.
 Double-clicking an inactive tile shows its status in the Video Panel.
+
+## Operator log (results-...-operator.csv)
+
+One row for every click the operator makes and every command the simulation
+acts on. Columns: `seq`, `wall_time` (server clock, ms), `mission_min`,
+`category`, `action`, `target`, `usv_id`, `usv_mode`, `detail`, `outcome`.
+
+- `category = click`: sent by the console (`describeClick` / `_mapLog` in
+  `index.html`, action `ui` on the websocket). Every click, double-click and
+  right-click is named precisely, e.g. `recipient_button` (and whether it was
+  blinking), `reply_button` with the message text, `camera_feed` /
+  `double_camera_feed_enlarge`, `contact_preview_link`, `contact_label`,
+  `label_menu_<class>`, `classify_menu_<class>`, `target_list_pick`,
+  `rtb_button` (also when greyed out, with the reason), `map_click` with the
+  cell and what was under the cursor (USV, contact with its shown class and ID
+  range, the speed pill, or empty sea), `key_escape`, `key_enter_send`.
+  Anything not recognised is `click_other` with its panel, element and text.
+  The second click of a double-click is not logged separately.
+- `category = command`: written by the server after the action is applied:
+  `start_mission`, `classify_contact`, `correct_label`, `set_course`,
+  `set_speed`, `change_target`, `return_to_base`, `send_message` (full text,
+  what it replied to, and the replies), each with the state before and an
+  `outcome` (accepted/correct, accepted/WRONG with the true class, rejected and
+  why).
+- `category = system`: an action that raised an error (the loop keeps going).
+
+Clicks before Start Simulation are not logged.

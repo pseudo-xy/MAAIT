@@ -1789,6 +1789,159 @@ document.getElementById('healthlist').addEventListener('click', (e)=>{
   if (sock.readyState === 1) sock.send(JSON.stringify({ action:'set_rtb', usv_id:id, rtb:true }));
 });
 
+// ---- OPERATOR ACTIVITY LOG ------------------------------------------------
+// Every click, double-click and right-click the operator makes is described
+// in plain terms (which panel, which button / contact / USV / map cell, what
+// it showed at that moment) and sent to the server, which writes it to the
+// results-...-operator.csv with the wall-clock and mission time ("click" rows).
+// Things the simulation then acts on (classify, course, speed, RTB, messages,
+// label corrections, target changes) also get a "command" row with the result.
+function logUI(what, target, detail, usv){
+  if (typeof sock === 'undefined' || !sock || sock.readyState !== 1) return;
+  try { sock.send(JSON.stringify({action:'ui', what, target: target||'', detail: detail||'', usv_id: usv||''})); } catch(_) {}
+}
+function _uTxt(el, n){ return ((el && el.textContent) || '').replace(/\s+/g,' ').trim().slice(0, n||80); }
+function _panel(el){ const c = el.closest('.card'); const h = c && c.querySelector('.panelhead'); return h ? _uTxt(h, 40) : ''; }
+function mapCell(x, y){
+  if (!state || !state.grid) return '';
+  const W = state.grid.width, H = state.grid.height, k = Math.max(1, Math.round(W/40));
+  const col = Math.min(39, Math.max(0, Math.floor(x/k))), row = Math.min(24, Math.max(0, Math.floor((H-y)/k)));
+  return 'ABCDEFGHIJKLMNOPQRSTUVWXY'[row] + (col+1);
+}
+function _boatShown(b){ return b.identified ? (b.perceived_class + (b.threat_tier ? ' '+b.threat_tier : '')) : 'unknown'; }
+
+function describeClick(el, kind){
+  const K = {click:'', dbl:'double_', right:'right_', disabled:'disabled_'}[kind] || '';
+  // --- the map ---
+  if (el === cv){
+    return null;   // handled by the map listener below (needs the cursor position)
+  }
+  // --- popup menu on the map (classify / change target) ---
+  const mb = el.closest('#menu button');
+  if (mb){
+    const head = _uTxt(document.querySelector('#menu .mhead'), 40);
+    const blocked = !!mb.closest('.disabled');
+    if (mb.dataset.cls) return {what:'classify_menu_'+mb.dataset.cls, target:head.replace('Classify ',''),
+      detail:`"${head}" menu: clicked ${mb.dataset.cls}` + (blocked ? ' (greyed out: '+_uTxt(document.querySelector('#menu .sub'),80)+')' : '')};
+    if (mb.dataset.act === 'change') return {what:'agent_menu_change_target', target:head, detail:`"${head}" menu: Change target (opens the boat list)`};
+    if (mb.dataset.boat) return {what:'target_list_pick', target:mb.dataset.boat, detail:`"${head}" list: picked ${_uTxt(mb,80)}`};
+    if (mb.dataset.act === 'cancel') return {what:'menu_cancel', target:head, detail:`"${head}" menu: Cancel`};
+  }
+  if (el.closest('#menu')) return {what:'menu_area', detail:'clicked inside the map menu (not a button): '+_uTxt(el.closest('#menu'),80)};
+  // --- speed stepper ---
+  const sb = el.closest('#stepper .sbtn');
+  if (sb) return {what:'speed_stepper_'+sb.dataset.dir, detail:`speed stepper ${sb.dataset.dir} from ${_uTxt(document.querySelector('#stepper .sval'))} knt`};
+  if (el.closest('#stepper')) return {what:'speed_stepper_area', detail:'clicked the speed stepper (not an arrow)'};
+  // --- label menu (Contacts) ---
+  const rb = el.closest('#relabelMenu button');
+  if (rb){ const bid = document.getElementById('relabelMenu').dataset.boat;
+    return {what:'label_menu_'+rb.dataset.c, target:bid, detail:`correct-label menu for ${bid}: chose ${rb.dataset.c}` + (rb.classList.contains('cur') ? ' (already its label, nothing changes)' : '')}; }
+  // --- Contacts table ---
+  const ot = el.closest('#op-table');
+  if (ot){
+    const tr = el.closest('tr'); const bid = tr && tr.querySelector('td') ? _uTxt(tr.querySelector('td'),10) : '';
+    const pl = el.closest('.previewlink');
+    if (pl) return {what:K+'contact_preview_link', target:bid, detail:`Contacts: "${_uTxt(pl,20)}" for ${bid} (clip ${pl.dataset.vid||''}) -> Video Panel`};
+    const pill = el.closest('.pill');
+    if (pill) return {what:K+(kind==='dbl'?'contact_label_open_menu':'contact_label'), target:bid,
+      detail:`Contacts: label "${_uTxt(pill,20)}" of ${bid}` + (pill.classList.contains('relabelable') ? '' : ' (cannot be corrected: not labelled yet)')};
+    if (el.closest('th')) return {what:K+'contacts_header', detail:`Contacts header "${_uTxt(el.closest('th'),30)}"`};
+    if (tr) return {what:K+'contact_row', target:bid, detail:`Contacts row: ${_uTxt(tr,120)} (column "${_uTxt(el.closest('td'),40)}")`};
+  }
+  // --- message box ---
+  const chip = el.closest('#recipients .chip');
+  if (chip){ const r = chip.dataset.r;
+    const notes = [];
+    if (chip.classList.contains('blink')) notes.push('was blinking: alert acknowledged');
+    if (chip.classList.contains('disabled')) notes.push('out of range: ' + (chip.title||'') + ' (can read, cannot send)');
+    notes.push(r === 'ALL' ? 'incoming list shows all senders' : `incoming list filtered to ${r}`);
+    if (chip.classList.contains('sel')) notes.push('already selected');
+    return {what:K+'recipient_button', target:r, detail:`Message box recipient "${r}"; ` + notes.join('; '), usv: r.startsWith('USV-') ? r : ''}; }
+  if (el.closest('#replybar .rx')) return {what:'cancel_reply', target:(typeof replyTo!=='undefined' && replyTo) ? replyTo.sender : '',
+    detail:'cancelled reply to: ' + _uTxt(document.querySelector('#replybar .rq'),150)};
+  const im = el.closest('#incominglist .imsg');
+  if (im){ const who = _uTxt(im.querySelector('.iname'),20), tm = _uTxt(im.querySelector('.itime'),10), tx = _uTxt(im.querySelector('.itext'),300);
+    if (el.closest('.ireply')) return {what:'reply_button', target:who, detail:`Reply on ${who} message at ${tm}: ${tx}`};
+    return {what:K+'incoming_message', target:who, detail:`incoming message from ${who} at ${tm}${im.classList.contains('important')?' (alert)':''}: ${tx}`}; }
+  if (el.closest('#incominglist')) return {what:K+'incoming_list_area', detail:'Incoming messages panel (empty area): '+_uTxt(el,80)};
+  if (el.closest('#msgsend')) return {what:'send_button', target:(typeof msgRecipient!=='undefined'?msgRecipient:''),
+    detail:`Send to ${typeof msgRecipient!=='undefined'?msgRecipient:''}: "${document.getElementById('msgtext').value}"`};
+  if (el.closest('#msgtext')) return {what:K+'message_text_box', target:(typeof msgRecipient!=='undefined'?msgRecipient:''), detail:'clicked into the message text box'};
+  if (el.closest('#msgthread')){ const m = el.closest('#msgthread > *'); return {what:K+'message_thread', detail:'message thread: '+_uTxt(m||el,200)}; }
+  // --- camera feeds / video panel ---
+  const tile = el.closest('#camgrid .camtile');
+  if (tile){ const id = tile.dataset.usv, v = tile.querySelector('video');
+    const st = tile.classList.contains('offline') ? _uTxt(tile.querySelector('.nolbl'),30)
+             : v ? 'showing contact clip ' + (v.dataset.key||'') : _uTxt(tile.querySelector('.cstat'),20);
+    return {what:K+(kind==='dbl'?'camera_feed_enlarge':'camera_feed'), target:id, usv:id,
+            detail:`Camera feed ${id} (${st})` + (kind==='dbl' ? ' -> Video Panel' : '')}; }
+  if (el.closest('#videoPanel .pvclose')) return {what:'close_preview', detail:'closed the preview in the Video Panel: '+_uTxt(document.querySelector('#videoPanel .cid'),40)};
+  if (el.closest('#videoPanel')) return {what:K+'video_panel', detail:'Video Panel: '+_uTxt(el.closest('#videoPanel'),60)};
+  // --- health & status ---
+  const rtb = el.closest('#healthlist .rtbbtn');
+  if (rtb) return {what:K+'rtb_button', target:rtb.dataset.usv, usv:rtb.dataset.usv,
+    detail:`RTB button for ${rtb.dataset.usv}` + (rtb.disabled ? ` (greyed out: ${rtb.title})` : '')};
+  const hr = el.closest('#healthlist .hrow');
+  if (hr){ const id = _uTxt(hr.querySelector('.hid'),10);
+    const part = el.closest('.agenttog') ? 'agent switch (display only)' : el.closest('.battery') ? 'fuel' : el.closest('.commsbadge') ? 'comms badge' : 'row';
+    return {what:K+'health_'+part.split(' ')[0], target:id, usv:id, detail:`Health & Status ${id} ${part}: ${_uTxt(hr,80)}`}; }
+  const lg = el.closest('.lgitem');
+  if (lg) return {what:K+'legend_item', target:_uTxt(lg,20), detail:'Legend: '+_uTxt(lg,20)};
+  if (el.closest('#startbtn')) return null;   // logged by the server as start_mission
+  // --- anything else ---
+  const desc = el.tagName.toLowerCase() + (el.id ? '#'+el.id : '') + (el.classList.length ? '.'+[...el.classList].join('.') : '');
+  return {what:K+'click_other', target:_panel(el), detail:`${_panel(el) || 'page'}: <${desc}> "${_uTxt(el,60)}"`};
+}
+function _onAnyClick(kind){
+  return (e) => {
+    if (kind === 'disabled' && !e.target.closest(':disabled')) return;
+    if (kind === 'click' && e.detail === 2) return;   // 2nd click of a double-click: the dblclick row covers it
+    const d = describeClick(e.target, kind);
+    if (d) logUI(d.what, d.target, d.detail, d.usv);
+  };
+}
+window.addEventListener('click', _onAnyClick('click'), true);
+window.addEventListener('dblclick', _onAnyClick('dbl'), true);
+window.addEventListener('contextmenu', _onAnyClick('right'), true);
+window.addEventListener('pointerdown', _onAnyClick('disabled'), true);   // disabled buttons fire no click
+
+// the map: where the click was (cell) and what was under the cursor
+function _mapLog(kind){
+  return (e) => {
+    if (!state) return;
+    if (kind === 'click' && e.detail === 2) return;   // 2nd click of a double-click
+    const rect = cv.getBoundingClientRect();
+    const px = e.clientX-rect.left, py = e.clientY-rect.top;
+    const w = screenToWorld(px, py), cell = mapCell(w.x, w.y);
+    const K = {click:'map_click', dbl:'map_double_click', right:'map_right_click'}[kind];
+    if (drag && drag.active && kind === 'click')
+      return logUI(K, cell, `placing the manual USV course: clicked ${cell}`);
+    if (inPill(px, py)){ const mu = state.usvs.find(u=>u.mode==='manual');
+      return logUI(K, 'speed pill', `manual USV speed pill (${mu ? mu.speed_knots+' knt' : ''}) at ${cell}`, mu ? mu.id : ''); }
+    const u = usvAt(px, py);
+    if (u) return logUI(K, u.id, `${usvLabel(u)} (${u.mode}${u.rtb?', returning':''}) at ${cell}, fuel ${Math.round(u.fuel_pct)}%`
+                             + (u.target_id ? `, target ${u.target_id}` : ''), u.id);
+    const b = boatAt(px, py);
+    if (b){ const mu = state.usvs.find(v=>v.mode==='manual');
+      const d = mu ? Math.hypot(b.x-mu.x, b.y-mu.y).toFixed(1) : '';
+      return logUI(K, b.id, `contact ${b.id} shown as ${_boatShown(b)} at ${cell}; `
+        + (mu ? (manualInRange(b) ? `in ID range of ${mu.id} (${d})` : `out of ID range of ${mu.id} (${d} > ${state.identify_range})`) : 'no manual USV')); }
+    logUI(K, cell, `open sea / land at ${cell} (x=${w.x.toFixed(1)}, y=${w.y.toFixed(1)}), nothing under the cursor`);
+  };
+}
+cv.addEventListener('click', _mapLog('click'), true);
+cv.addEventListener('dblclick', _mapLog('dbl'), true);
+cv.addEventListener('contextmenu', _mapLog('right'), true);
+
+// keys that do something: Esc (closes menus / cancels a reply), Enter (sends)
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') logUI('key_escape', '', 'Esc pressed (closes open menus, cancels a reply)'
+    + ((typeof replyTo!=='undefined' && replyTo) ? '; reply to '+replyTo.sender+' was open' : ''));
+  else if (e.key === 'Enter' && e.target && e.target.id === 'msgtext')
+    logUI('key_enter_send', typeof msgRecipient!=='undefined' ? msgRecipient : '',
+          `Enter in the message box: "${e.target.value}"`);
+}, true);
+
 fit();
 
 // ================= MESSAGE BOX =================
