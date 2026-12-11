@@ -1685,7 +1685,13 @@ function renderVideo(){
 }
 
 // click a contact's "Preview" link -> show its pre-ID clip in the Video panel
+// acts on the mouse press: the Contacts table is redrawn on every update, which
+// can swallow a click between press and release.
 document.getElementById('op-table').addEventListener('click', (e)=>{
+  if (e.target.closest('.previewlink')) e.preventDefault();   // the press did the work
+});
+document.getElementById('op-table').addEventListener('pointerdown', (e)=>{
+  if (e.button !== 0) return;
   const a = e.target.closest('.previewlink');
   if (!a) return;
   e.preventDefault();
@@ -1742,7 +1748,7 @@ document.getElementById('camgrid').addEventListener('dblclick', (e)=>{
 function renderHealth(){
   const host = document.getElementById('healthlist');
   if (!host || !state) return;
-  host.innerHTML = '';
+  let html = '';
   for (const u of state.usvs){
     const gone = u.left_grid || u.out_of_fuel;      // exited after RTB, or out of fuel -> grey row
     const fuel = Math.max(0, Math.round(u.fuel_pct));
@@ -1765,7 +1771,7 @@ function renderHealth(){
     const why = u.rtb_blocked;
     const rtbDisabled = gone || u.rtb || !!why;
     const rtbTip = why ? `RTB not possible: ${why}` : (u.rtb ? 'Returning to base' : 'Return to base');
-    host.insertAdjacentHTML('beforeend', `
+    html += `
       <div class="hrow ${gone?'gone':''}">
         <div class="hid">${u.id}</div>
         <div>
@@ -1776,16 +1782,23 @@ function renderHealth(){
         </div>
         <div>${tog}</div>
         <button class="rtbbtn" data-usv="${u.id}" title="${rtbTip}" ${rtbDisabled?'disabled':''}>RTB</button>
-      </div>`);
+      </div>`;
   }
+  // only rebuild when something shown changed (fuel %, comms, RTB state ...):
+  // rebuilding under the cursor between press and release swallows clicks
+  if (host.dataset.html !== html){ host.innerHTML = html; host.dataset.html = html; }
 }
 
 // RTB buttons: one delegated listener on the container, so it keeps working even
 // though the health rows are rebuilt on every frame.
-document.getElementById('healthlist').addEventListener('click', (e)=>{
+// It acts on the mouse press (not the full click): if the row is redrawn between
+// press and release, the browser drops the click, so one click sometimes did nothing.
+document.getElementById('healthlist').addEventListener('pointerdown', (e)=>{
+  if (e.button !== 0) return;
   const btn = e.target.closest('.rtbbtn');
   if (!btn || btn.disabled) return;
   const id = btn.dataset.usv;
+  logUI('rtb_button', id, `RTB button for ${id}`, id);
   if (sock.readyState === 1) sock.send(JSON.stringify({ action:'set_rtb', usv_id:id, rtb:true }));
 });
 
@@ -1841,7 +1854,7 @@ function describeClick(el, kind){
   if (ot){
     const tr = el.closest('tr'); const bid = tr && tr.querySelector('td') ? _uTxt(tr.querySelector('td'),10) : '';
     const pl = el.closest('.previewlink');
-    if (pl) return {what:K+'contact_preview_link', target:bid, detail:`Contacts: "${_uTxt(pl,20)}" for ${bid} (clip ${pl.dataset.vid||''}) -> Video Panel`};
+    if (pl) return kind !== 'disabled' ? null : {what:'contact_preview_link', target:bid, detail:`Contacts: "${_uTxt(pl,20)}" for ${bid} (clip ${pl.dataset.vid||''}) -> Video Panel`};
     const pill = el.closest('.pill');
     if (pill) return {what:K+(kind==='dbl'?'contact_label_open_menu':'contact_label'), target:bid,
       detail:`Contacts: label "${_uTxt(pill,20)}" of ${bid}` + (pill.classList.contains('relabelable') ? '' : ' (cannot be corrected: not labelled yet)')};
@@ -1879,8 +1892,8 @@ function describeClick(el, kind){
   if (el.closest('#videoPanel')) return {what:K+'video_panel', detail:'Video Panel: '+_uTxt(el.closest('#videoPanel'),60)};
   // --- health & status ---
   const rtb = el.closest('#healthlist .rtbbtn');
-  if (rtb) return {what:K+'rtb_button', target:rtb.dataset.usv, usv:rtb.dataset.usv,
-    detail:`RTB button for ${rtb.dataset.usv}` + (rtb.disabled ? ` (greyed out: ${rtb.title})` : '')};
+  if (rtb) return (kind === 'disabled' && rtb.disabled) ? {what:'disabled_rtb_button', target:rtb.dataset.usv, usv:rtb.dataset.usv,
+    detail:`RTB button for ${rtb.dataset.usv} (greyed out: ${rtb.title})`} : null;
   const hr = el.closest('#healthlist .hrow');
   if (hr){ const id = _uTxt(hr.querySelector('.hid'),10);
     const part = el.closest('.agenttog') ? 'agent switch (display only)' : el.closest('.battery') ? 'fuel' : el.closest('.commsbadge') ? 'comms badge' : 'row';
@@ -1894,7 +1907,7 @@ function describeClick(el, kind){
 }
 function _onAnyClick(kind){
   return (e) => {
-    if (kind === 'disabled' && !e.target.closest(':disabled')) return;
+    if (kind === 'disabled' && !e.target.closest(':disabled') && !e.target.closest('#op-table .previewlink')) return;
     if (kind === 'click' && e.detail === 2) return;   // 2nd click of a double-click: the dblclick row covers it
     const d = describeClick(e.target, kind);
     if (d) logUI(d.what, d.target, d.detail, d.usv);
