@@ -86,7 +86,7 @@ def _clear_previous_results() -> int:
 def _write_results_csv(world, config: dict,
                        timestep_log: list | None = None,
                        operator_log: list | None = None) -> dict | None:
-    """Write the results CSVs for a finished run (regardless of the REC button):
+    """Write the results CSVs for a finished run:
       * results-{ts}-contacts.csv  : one row per boat.
       * results-{ts}-summary.csv   : one row for the whole mission.
       * results-{ts}-setup.csv     : the experiment set-up (all settings).

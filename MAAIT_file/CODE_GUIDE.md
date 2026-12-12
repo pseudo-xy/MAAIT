@@ -237,9 +237,9 @@ with the normal manual controls (double-click the USV, click where to go):
 ## Administrator access (web console)
 
 Participants use the console; only the administrator may change settings, pause,
-change the simulation speed, record, or open results / recordings / replay.
+change the simulation speed, or open results / recordings / replay.
 - Console: one **🔒 ADMIN** button in the header opens a passcode box; the
-  correct passcode opens a panel with SPEED, PAUSE, REC and SETTINGS. The panel
+  correct passcode opens a panel with SPEED, PAUSE, SETTINGS and DOWNLOAD RESULTS. The panel
   locks again whenever it is closed (Lock & close, or a click outside), and every
   page load starts locked. Everyone sees a **⏸ PAUSED** badge while paused.
 - Server (`web/server.py`): the passcode is checked on the server, never in the
@@ -734,16 +734,15 @@ manual USV on a fixed patrol heading stops at the coast like it would at an edge
 
 ## Recording & replay (added)
 
-Two independent recording features in the web layer:
+The web layer records each run as data (there is no screen/video recording; the REC button was removed):
 
-- **Video recording** (`index.html`, marked `VIDEO RECORDING`): a `REC` button records the WHOLE INTERFACE to a downloadable `.webm` (`maait-screen-<time>.webm`). Pressing REC opens the browser's share prompt with this tab pre-selected (`getDisplayMedia` with `preferCurrentTab`); one click on Share. If sharing is declined or unsupported, it falls back to the map canvas only (`canvas.captureStream`, no prompt; `maait-map-<time>.webm`). Arm-then-auto-start: recording begins when the sim starts; STOP or the browser's Stop sharing ends it and downloads the file.
 - **Data-replay DVR** (`server.py`, marked `DATA-REPLAY DVR`; `replay.html`): every
   run auto-logs each tick's state to `recordings/reschu-recording-*.json` on the
   server (no user action). The `/replay` page lists recordings and plays them back
   with play/pause, step, scrub, and 0.25x-8x speed — reconstructing the full UI
   from the data. Endpoints: `/recordings` (list), `/recordings/{name}` (fetch or
   download JSON), `/replay` (viewer). The DVR is the durable, study-oriented
-  record; the video is for sharing.
+  record.
 
 ## Scenario configuration / settings page (added)
 

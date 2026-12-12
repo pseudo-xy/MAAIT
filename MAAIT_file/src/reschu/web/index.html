@@ -30,13 +30,6 @@
   #speedctl .val { font-family:var(--mono); font-size:12px; color:var(--ink);
     min-width:34px; text-align:right; }
   /* END SPEED CONTROL */
-  #recbtn { margin-right:16px; padding:5px 12px; border-radius:6px; cursor:pointer;
-    background:#2a1116; color:#ff6b7f; border:1px solid #7a2230; font-size:12px;
-    font-weight:600; letter-spacing:.5px; }
-  #recbtn:hover { background:#3a1620; }
-  #recbtn.recording { background:#ff5a6e; color:#fff; border-color:#ff5a6e;
-    animation:recpulse 1.2s ease-in-out infinite; }
-  #recbtn.armed { background:#3a2a10; color:var(--warn); border-color:var(--warn); }
   #pausebtn { margin-right:16px; padding:5px 12px; border-radius:6px; cursor:pointer;
     background:#1a2436; color:#c79bff; border:1px solid #48307a; font-size:12px; font-weight:600; }
   #pausebtn:hover { background:#242f45; }
@@ -54,8 +47,7 @@
   #startoverlay .sub { color:var(--muted); font-size:13px; line-height:1.5; margin-bottom:18px; }
   #startbtn { background:var(--ok); color:#062015; border:none; border-radius:8px;
     padding:11px 22px; font-size:15px; font-weight:700; cursor:pointer; }
-  #startbtn:hover { filter:brightness(1.1); }
-  @keyframes recpulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+  #startbtn:hover { filter:brightness(1.1); } }
   /* ADMIN MENU — settings / pause / record / speed are administrator-only */
   #adminbtn { padding:5px 12px; border-radius:6px; cursor:pointer; background:#1a2436;
     color:#9bc7ff; border:1px solid #2f5a8a; font-size:12px; font-weight:600; letter-spacing:.5px; }
@@ -70,7 +62,7 @@
   #adminpanel .ahead { display:flex; align-items:center; justify-content:space-between;
     font-size:11px; letter-spacing:1px; color:var(--muted); margin-bottom:10px; }
   #adminpanel .arow { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
-  #adminpanel #speedctl, #adminpanel #recbtn, #adminpanel #settingslink, #adminpanel #resultslink, #adminpanel #pausebtn {
+  #adminpanel #speedctl, #adminpanel #settingslink, #adminpanel #resultslink, #adminpanel #pausebtn {
     margin-right:0; }
   #adminlock { padding:4px 10px; border-radius:6px; cursor:pointer; background:#2a1116;
     color:#ff9aa8; border:1px solid #7a2230; font-size:11px; font-weight:600; }
@@ -264,9 +256,7 @@
   .c-civilian{ color:#5a6a7e; } .c-unknown{ color:#8a6200; background:rgba(255,190,0,.18); }
   #adminbtn, #pausebtn, #settingslink, #resultslink { background:#eef3fa; color:#1f5fa8; border-color:#a9c3e3; }
   #adminbtn:hover, #adminbtn.open, #pausebtn:hover, #settingslink:hover, #resultslink:hover { background:#e1ebf7; }
-  #recbtn { background:#fdecee; color:#c8233a; border-color:#f0b4bd; }
-  #recbtn:hover { background:#fadde1; }
-  #recbtn.armed, #pausebtn.paused, #pausedbadge { background:#fff4e0; color:#a35f00; border-color:#e8a33d; }
+  #pausebtn.paused, #pausedbadge { background:#fff4e0; color:#a35f00; border-color:#e8a33d; }
   #adminlock { background:#fdecee; color:#c8233a; border-color:#f0b4bd; }
   #startoverlay { background:rgba(255,255,255,0.6); }
   #startoverlay .box, #adminpanel, #adminmodal .box, #menu, #stepper {
@@ -452,7 +442,6 @@
   </div>
   <div class="arow">
     <button id="pausebtn" title="Pause / resume the simulation">⏸ PAUSE</button>
-    <button id="recbtn" title="Record the whole interface to a video: share this tab when asked; recording starts with the simulation">● REC</button>
     <a id="settingslink" href="/settings" title="Scenario configuration (set up before starting)">⚙ SETTINGS</a>
   </div>
   <div class="arow">
@@ -612,8 +601,6 @@ sock.onmessage = (e) => {
   if (state.awaiting_start){ document.getElementById('startoverlay').style.display='flex'; }
   else if (state.now_min > 0){ document.getElementById('startoverlay').style.display='none'; }
   setPrestart(!!state.awaiting_start || !(state.now_min > 0));
-  // VIDEO RECORDING: trigger armed auto-start on the first sim frame
-  if (!window.__simStarted && state.now_min > 0){ window.__simStarted = true; if (window.__onSimStart) window.__onSimStart(); }
   document.getElementById('pausedbadge').style.display = state.paused ? 'inline-block' : 'none';
   useMap(state.map_id);
   if (state.messages && state.messages.length){ ingestMessages(state.messages); }
@@ -713,124 +700,12 @@ function adminSend(obj){
 })();
 // ---- END PAUSE / RESUME ----
 
-// ---- VIDEO RECORDING: the whole interface ----
-// Pressing REC asks the browser to share THIS tab (Chrome pre-selects it; one
-// click on "Share"). That records everything on screen: map, camera feeds,
-// video panel, messages, contacts, health & status. If sharing is declined or
-// not supported, it falls back to recording the map canvas only (no prompt).
-// Recording is ARMED until the simulation starts, then begins by itself;
-// press STOP (or the browser's "Stop sharing") to end and download the video.
-(function(){
-  const btn = document.getElementById('recbtn');
-  if (!btn) return;
-  let recorder = null, chunks = [], stream = null, armed = false, started = false, kind = '';
-
-  function setBtn(mode){
-    btn.classList.remove('armed','recording');
-    if (mode === 'armed'){ btn.classList.add('armed'); btn.textContent = kind === 'screen' ? '● ARMED (screen)' : '● ARMED (map)'; }
-    else if (mode === 'rec'){ btn.classList.add('recording'); btn.textContent = '■ STOP'; }
-    else btn.textContent = '● REC';
-  }
-
-  // the whole tab, through the browser's screen-share prompt
-  async function getScreenStream(){
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return null;
-    try {
-      const st = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: 30, displaySurface: 'browser', width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false,
-        preferCurrentTab: true,          // Chrome: offer this tab first
-        selfBrowserSurface: 'include',
-        surfaceSwitching: 'exclude',
-      });
-      // the operator (or the browser bar) stopped sharing -> finish the video
-      st.getVideoTracks()[0].addEventListener('ended', () => { if (started || armed) stop(); });
-      return st;
-    } catch (e) { return null; }       // declined or not allowed
-  }
-
-  // fallback: the map canvas only (no prompt)
-  function getMapStream(){
-    const cvEl = document.getElementById('map');
-    if (!cvEl || !cvEl.captureStream) return null;
-    window.__renderScale = 2;           // sharper map while recording
-    if (typeof fit === 'function') fit();
-    try { return cvEl.captureStream(30); } catch (e) { return null; }
-  }
-
-  function beginCapture(){
-    if (!stream) return false;
-    chunks = [];
-    const prefs = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-    const mime = prefs.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || 'video/webm';
-    try {
-      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: kind === 'screen' ? 10_000_000 : 16_000_000 });
-    } catch (err) {
-      try { recorder = new MediaRecorder(stream); } catch (e2) { stop(); return false; }
-    }
-    recorder.ondataavailable = (e)=>{ if (e.data && e.data.size) chunks.push(e.data); };
-    recorder.onerror = ()=>{ stop(); };
-    recorder.onstop = ()=>{
-      if (chunks.length){
-        const blob = new Blob(chunks, { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        const ts = new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
-        a.href = url; a.download = `maait-${kind === 'screen' ? 'screen' : 'map'}-${ts}.webm`;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(()=>URL.revokeObjectURL(url), 4000);
-      }
-      chunks = [];
-    };
-    recorder.start(1000);               // a chunk every second: a failure keeps what was recorded
-    started = true; armed = false;
-    setBtn('rec');
-    return true;
-  }
-
-  function stop(){
-    if (recorder && recorder.state !== 'inactive') recorder.stop();
-    if (stream) stream.getTracks().forEach(t=>t.stop());
-    stream = null; recorder = null; armed = false; started = false;
-    if (window.__renderScale !== 1){ window.__renderScale = 1; if (typeof fit === 'function') fit(); }
-    setBtn('idle');
-  }
-
-  btn.addEventListener('click', async ()=>{
-    if (started){ stop(); return; }
-    if (armed){ stop(); return; }                         // disarm
-    btn.textContent = '● choose this tab…';
-    stream = await getScreenStream(); kind = 'screen';
-    if (!stream){
-      stream = getMapStream(); kind = 'map';
-      if (!stream){ setBtn('idle'); alertRecFail(); return; }
-      recNote('Screen sharing was not allowed, so only the map will be recorded.');
-    }
-    armed = true; setBtn('armed');
-    if (window.state && window.state.now_min > 0) beginCapture();
-  });
-
-  function recNote(text){
-    const n = document.createElement('div');
-    n.textContent = text;
-    n.style.cssText = 'position:fixed;top:56px;right:16px;z-index:9999;background:#fff4e0;color:#7a4700;border:1px solid #e8a33d;border-radius:6px;padding:8px 12px;font:12px system-ui;box-shadow:0 2px 8px rgba(0,0,0,.15)';
-    document.body.appendChild(n); setTimeout(()=>n.remove(), 5000);
-  }
-  function alertRecFail(){ recNote('Recording is not supported in this browser.'); }
-
-  // hook: called by the state handler when the first sim frame arrives
-  window.__onSimStart = ()=>{ if (armed && !started) beginCapture(); };
-})();
-// ---- END VIDEO RECORDING ----
 
 // ---- canvas sizing (device-pixel aware) ----
-// Extra super-sampling factor applied to the canvas backing resolution. 1 =
-// normal (display-DPI). Raised while recording so the captured video is sharper.
-window.__renderScale = 1;
 
 function fit() {
   const r = cv.getBoundingClientRect();
-  const scale = devicePixelRatio * (window.__renderScale || 1);
+  const scale = devicePixelRatio;
   cv.width = Math.round(r.width * scale);
   cv.height = Math.round(r.height * scale);
   ctx.setTransform(scale,0,0,scale,0,0);
