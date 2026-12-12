@@ -736,7 +736,7 @@ manual USV on a fixed patrol heading stops at the coast like it would at an edge
 
 Two independent recording features in the web layer:
 
-- **Video recording** (`index.html`, marked `VIDEO RECORDING`): a `REC` button records the MAP CANVAS directly (canvas.captureStream) to a downloadable `.webm` — NO screen-share prompt or permission dialog. Arm-then-auto-start: click once to arm, recording begins automatically when the sim starts. Captures the map only; side panels live in the DVR replay. Remove by deleting the marked block.
+- **Video recording** (`index.html`, marked `VIDEO RECORDING`): a `REC` button records the WHOLE INTERFACE to a downloadable `.webm` (`maait-screen-<time>.webm`). Pressing REC opens the browser's share prompt with this tab pre-selected (`getDisplayMedia` with `preferCurrentTab`); one click on Share. If sharing is declined or unsupported, it falls back to the map canvas only (`canvas.captureStream`, no prompt; `maait-map-<time>.webm`). Arm-then-auto-start: recording begins when the sim starts; STOP or the browser's Stop sharing ends it and downloads the file.
 - **Data-replay DVR** (`server.py`, marked `DATA-REPLAY DVR`; `replay.html`): every
   run auto-logs each tick's state to `recordings/reschu-recording-*.json` on the
   server (no user action). The `/replay` page lists recordings and plays them back
