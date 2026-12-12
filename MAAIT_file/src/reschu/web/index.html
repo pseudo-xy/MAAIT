@@ -452,7 +452,7 @@
   </div>
   <div class="arow">
     <button id="pausebtn" title="Pause / resume the simulation">⏸ PAUSE</button>
-    <button id="recbtn" title="Record the map to a video (arm, then auto-starts with the simulation)">● REC</button>
+    <button id="recbtn" title="Record the whole interface to a video: share this tab when asked; recording starts with the simulation">● REC</button>
     <a id="settingslink" href="/settings" title="Scenario configuration (set up before starting)">⚙ SETTINGS</a>
   </div>
   <div class="arow">
@@ -713,61 +713,78 @@ function adminSend(obj){
 })();
 // ---- END PAUSE / RESUME ----
 
-// ---- VIDEO RECORDING (direct canvas capture — no screen-share prompt) ----
+// ---- VIDEO RECORDING: the whole interface ----
+// Pressing REC asks the browser to share THIS tab (Chrome pre-selects it; one
+// click on "Share"). That records everything on screen: map, camera feeds,
+// video panel, messages, contacts, health & status. If sharing is declined or
+// not supported, it falls back to recording the map canvas only (no prompt).
+// Recording is ARMED until the simulation starts, then begins by itself;
+// press STOP (or the browser's "Stop sharing") to end and download the video.
 (function(){
   const btn = document.getElementById('recbtn');
   if (!btn) return;
-  let recorder = null, chunks = [], stream = null, armed = false, started = false;
+  let recorder = null, chunks = [], stream = null, armed = false, started = false, kind = '';
+
+  function setBtn(mode){
+    btn.classList.remove('armed','recording');
+    if (mode === 'armed'){ btn.classList.add('armed'); btn.textContent = kind === 'screen' ? '● ARMED (screen)' : '● ARMED (map)'; }
+    else if (mode === 'rec'){ btn.classList.add('recording'); btn.textContent = '■ STOP'; }
+    else btn.textContent = '● REC';
+  }
+
+  // the whole tab, through the browser's screen-share prompt
+  async function getScreenStream(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return null;
+    try {
+      const st = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 30, displaySurface: 'browser', width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false,
+        preferCurrentTab: true,          // Chrome: offer this tab first
+        selfBrowserSurface: 'include',
+        surfaceSwitching: 'exclude',
+      });
+      // the operator (or the browser bar) stopped sharing -> finish the video
+      st.getVideoTracks()[0].addEventListener('ended', () => { if (started || armed) stop(); });
+      return st;
+    } catch (e) { return null; }       // declined or not allowed
+  }
+
+  // fallback: the map canvas only (no prompt)
+  function getMapStream(){
+    const cvEl = document.getElementById('map');
+    if (!cvEl || !cvEl.captureStream) return null;
+    window.__renderScale = 2;           // sharper map while recording
+    if (typeof fit === 'function') fit();
+    try { return cvEl.captureStream(30); } catch (e) { return null; }
+  }
 
   function beginCapture(){
-    const cvEl = document.getElementById('map');
-    if (!cvEl || !cvEl.captureStream){ return false; }
-
-    // QUALITY: super-sample the canvas to a higher internal resolution FIRST,
-    // draw a frame, THEN grab the stream — grabbing before resizing can break
-    // the capture (the stream would reference the old backing store).
-    window.__renderScale = 2;           // 2x super-sampling (sharp, encoder-safe)
-    if (typeof fit === 'function') fit();
-
+    if (!stream) return false;
+    chunks = [];
+    const prefs = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+    const mime = prefs.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || 'video/webm';
     try {
-      stream = cvEl.captureStream(30);  // 30 fps: reliable; 60 can overload encoder
-      chunks = [];
-      const prefs = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-      let mime = prefs.find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
-      recorder = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: 16_000_000, // 16 Mbps — high quality, well within limits
-      });
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: kind === 'screen' ? 10_000_000 : 16_000_000 });
     } catch (err) {
-      // if the browser rejects these settings, fall back to plain defaults
-      try {
-        stream = cvEl.captureStream(30);
-        recorder = new MediaRecorder(stream);
-        chunks = [];
-      } catch (e2) { window.__renderScale = 1; if (typeof fit==='function') fit(); return false; }
+      try { recorder = new MediaRecorder(stream); } catch (e2) { stop(); return false; }
     }
-
     recorder.ondataavailable = (e)=>{ if (e.data && e.data.size) chunks.push(e.data); };
-    recorder.onerror = ()=>{ /* keep whatever we have; finalize */ stop(); };
+    recorder.onerror = ()=>{ stop(); };
     recorder.onstop = ()=>{
       if (chunks.length){
         const blob = new Blob(chunks, { type: 'video/webm' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         const ts = new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
-        a.href = url; a.download = `maait-map-${ts}.webm`;
+        a.href = url; a.download = `maait-${kind === 'screen' ? 'screen' : 'map'}-${ts}.webm`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(()=>URL.revokeObjectURL(url), 4000);
       }
       chunks = [];
-      window.__renderScale = 1;         // restore normal resolution
-      if (typeof fit === 'function') fit();
     };
-    // emit a chunk every second so a failure doesn't lose the whole recording
-    recorder.start(1000);
-    started = true;
-    btn.classList.remove('armed'); btn.classList.add('recording');
-    btn.textContent = '■ STOP';
+    recorder.start(1000);               // a chunk every second: a failure keeps what was recorded
+    started = true; armed = false;
+    setBtn('rec');
     return true;
   }
 
@@ -775,22 +792,34 @@ function adminSend(obj){
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     if (stream) stream.getTracks().forEach(t=>t.stop());
     stream = null; recorder = null; armed = false; started = false;
-    btn.classList.remove('recording','armed');
-    btn.textContent = '● REC';
+    if (window.__renderScale !== 1){ window.__renderScale = 1; if (typeof fit === 'function') fit(); }
+    setBtn('idle');
   }
 
-  // Canvas capture needs no permission, so this can be truly automatic: click to
-  // ARM, and recording begins by itself when the simulation starts. (Clicking
-  // while already running toggles it off.)
-  btn.addEventListener('click', ()=>{
+  btn.addEventListener('click', async ()=>{
     if (started){ stop(); return; }
-    if (armed){ armed = false; btn.classList.remove('armed'); btn.textContent='● REC'; return; }
-    armed = true; btn.classList.add('armed'); btn.textContent = '● ARMED';
-    if (window.state && window.state.now_min > 0){ beginCapture(); }
+    if (armed){ stop(); return; }                         // disarm
+    btn.textContent = '● choose this tab…';
+    stream = await getScreenStream(); kind = 'screen';
+    if (!stream){
+      stream = getMapStream(); kind = 'map';
+      if (!stream){ setBtn('idle'); alertRecFail(); return; }
+      recNote('Screen sharing was not allowed, so only the map will be recorded.');
+    }
+    armed = true; setBtn('armed');
+    if (window.state && window.state.now_min > 0) beginCapture();
   });
 
+  function recNote(text){
+    const n = document.createElement('div');
+    n.textContent = text;
+    n.style.cssText = 'position:fixed;top:56px;right:16px;z-index:9999;background:#fff4e0;color:#7a4700;border:1px solid #e8a33d;border-radius:6px;padding:8px 12px;font:12px system-ui;box-shadow:0 2px 8px rgba(0,0,0,.15)';
+    document.body.appendChild(n); setTimeout(()=>n.remove(), 5000);
+  }
+  function alertRecFail(){ recNote('Recording is not supported in this browser.'); }
+
   // hook: called by the state handler when the first sim frame arrives
-  window.__onSimStart = ()=>{ if (armed && !started){ beginCapture(); } };
+  window.__onSimStart = ()=>{ if (armed && !started) beginCapture(); };
 })();
 // ---- END VIDEO RECORDING ----
 
